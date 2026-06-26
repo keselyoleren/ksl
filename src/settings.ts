@@ -2,75 +2,48 @@
  * settings.ts
  * -----------
  * Drives the standalone settings window:
- *   - upload / pick a custom idle & typing image (click button or drag-drop)
- *   - clear a slot back to the generated default
+ *   - pick a built-in cat style
  *   - adjust the cat's size
  * Every change is persisted via `save_config` and broadcast with a
  * `config-updated` event so the live widget reapplies it without a restart.
  */
 
-import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
-import { catStyleById, CAT_STYLES } from "./catStyles";
-import type { GeneratedSkins } from "./pixelArt";
+import { catStyleById, CAT_STYLES, isStyleUnlocked } from "./catStyles";
+import { levelProgress } from "./progress";
+import {
+  type ProductivityState,
+  type ProductivitySettings,
+  defaultState,
+  loadProductivity,
+  saveProductivity,
+  todayStr,
+  formatDuration,
+} from "./productivity";
+import { addTodo, toggleTodo, removeTodo } from "./todos";
+import { enable as enableAutostart, disable as disableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart";
+import { type AiConfig, DEFAULT_AI, loadAiConfig, saveAiConfig, pingAi } from "./ai";
+import { topHours, hourLabel } from "./profile";
 
 /** Mirrors the Rust `PetConfig` struct. */
 interface PetConfig {
-  idle_skin: string | null;
-  typing_skin: string | null;
   preset: string | null;
   scale: number | null;
+  /** Last window top-left (physical px); preserved here, edited only by the widget. */
+  pos_x: number | null;
+  pos_y: number | null;
 }
 
-type Kind = "idle" | "typing";
-
-const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
-
-let config: PetConfig = { idle_skin: null, typing_skin: null, preset: null, scale: null };
-
-/** Preview frames for the currently selected style. */
-let presetSkins: GeneratedSkins = catStyleById(null).preview();
+let config: PetConfig = { preset: null, scale: null, pos_x: null, pos_y: null };
 
 // ------------------------------------------------------------------ //
 // DOM helpers
 // ------------------------------------------------------------------ //
 
-const cards: Record<Kind, HTMLElement> = {
-  idle: document.querySelector('.card[data-kind="idle"]')!,
-  typing: document.querySelector('.card[data-kind="typing"]')!,
-};
 const sizeInput = document.getElementById("size") as HTMLInputElement;
 const sizeValue = document.getElementById("sizeValue") as HTMLOutputElement;
 const presetsGrid = document.getElementById("presets") as HTMLDivElement;
-
-function skinPath(kind: Kind): string | null {
-  return kind === "idle" ? config.idle_skin : config.typing_skin;
-}
-
-function setSkinPath(kind: Kind, path: string | null): void {
-  if (kind === "idle") config.idle_skin = path;
-  else config.typing_skin = path;
-}
-
-function basename(path: string): string {
-  return path.split(/[\\/]/).pop() ?? path;
-}
-
-/** Repaint a card's preview thumbnail + filename label. */
-function renderCard(kind: Kind): void {
-  const path = skinPath(kind);
-  const img = cards[kind].querySelector<HTMLImageElement>(".card__img")!;
-  const name = cards[kind].querySelector<HTMLElement>("[data-name]")!;
-  if (path) {
-    img.src = `${convertFileSrc(path)}?v=${Date.now()}`;
-    name.textContent = basename(path);
-  } else {
-    img.src = kind === "idle" ? presetSkins.idle : presetSkins.typing[0];
-    name.textContent = catStyleById(config.preset).name;
-  }
-}
 
 /** Build the style swatch buttons once. */
 function buildPresets(): void {
@@ -78,7 +51,8 @@ function buildPresets(): void {
     const btn = document.createElement("button");
     btn.className = "preset";
     btn.dataset.id = style.id;
-    btn.innerHTML = `<img alt="${style.name}" src="${style.preview().idle}" /><span>${style.name}</span>`;
+    btn.dataset.unlock = String(style.unlockLevel);
+    btn.innerHTML = `<img alt="${style.name}" src="${style.preview().idle}" /><span>${style.name}</span><span class="preset__lock" hidden></span>`;
     btn.addEventListener("click", () => void choosePreset(style.id));
     presetsGrid.appendChild(btn);
   }
@@ -93,13 +67,38 @@ function markActivePreset(): void {
 }
 
 function render(): void {
-  presetSkins = catStyleById(config.preset).preview();
-  renderCard("idle");
-  renderCard("typing");
   markActivePreset();
   const scale = config.scale && config.scale > 0 ? Math.round(config.scale) : 220;
   sizeInput.value = String(scale);
   sizeValue.textContent = `${scale} px`;
+}
+
+// ------------------------------------------------------------------ //
+// Tabs — split the (long) settings into navigable categories.
+// ------------------------------------------------------------------ //
+
+function wireTabs(): void {
+  const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("#tabs .tab"));
+  const panels = Array.from(document.querySelectorAll<HTMLElement>(".panel"));
+  const activate = (name: string): void => {
+    tabs.forEach((t) => t.classList.toggle("is-active", t.dataset.tab === name));
+    panels.forEach((p) => (p.hidden = p.dataset.panel !== name));
+  };
+  for (const t of tabs) {
+    t.addEventListener("click", () => activate(t.dataset.tab!));
+  }
+}
+
+// ------------------------------------------------------------------ //
+// "Saved" toast — gentle confirmation that a change was persisted.
+// ------------------------------------------------------------------ //
+
+const toast = document.getElementById("toast") as HTMLElement;
+let toastTimer: number | undefined;
+function flashSaved(): void {
+  toast.classList.add("is-show");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toast.classList.remove("is-show"), 1200);
 }
 
 // ------------------------------------------------------------------ //
@@ -110,62 +109,28 @@ async function persist(): Promise<void> {
   try {
     await invoke("save_config", { config });
     await emit("config-updated");
+    flashSaved();
   } catch (e) {
     console.error("persist failed", e);
   }
 }
 
 // ------------------------------------------------------------------ //
-// Preset & skin actions
+// Preset actions
 // ------------------------------------------------------------------ //
 
-/** Switch the built-in cat style. Uploaded images (if any) still override it. */
+/** Switch the built-in cat style. */
 async function choosePreset(id: string): Promise<void> {
+  // Locked styles can't be selected until the cat reaches their level.
+  if (!isStyleUnlocked(catStyleById(id), currentLevel())) return;
   config.preset = id;
   render();
   await persist();
 }
 
-/** Import a chosen file into app data and assign it to a slot. */
-async function setSkin(kind: Kind, srcPath: string): Promise<void> {
-  try {
-    const stored = await invoke<string>("import_image", { kind, src: srcPath });
-    const previous = skinPath(kind);
-    setSkinPath(kind, stored);
-    // Clean up the file we just replaced (only if it was one of ours).
-    if (previous) await invoke("remove_imported_image", { path: previous }).catch(() => {});
-    renderCard(kind);
-    await persist();
-  } catch (e) {
-    console.error("setSkin failed", e);
-  }
-}
-
-async function clearSkin(kind: Kind): Promise<void> {
-  const previous = skinPath(kind);
-  setSkinPath(kind, null);
-  if (previous) await invoke("remove_imported_image", { path: previous }).catch(() => {});
-  renderCard(kind);
-  await persist();
-}
-
-async function pickSkin(kind: Kind): Promise<void> {
-  const selected = await open({
-    multiple: false,
-    directory: false,
-    filters: [{ name: "Gambar", extensions: IMAGE_EXTENSIONS }],
-  });
-  if (typeof selected === "string") await setSkin(kind, selected);
-}
-
 // ------------------------------------------------------------------ //
 // Wiring
 // ------------------------------------------------------------------ //
-
-for (const kind of ["idle", "typing"] as Kind[]) {
-  cards[kind].querySelector("[data-pick]")!.addEventListener("click", () => void pickSkin(kind));
-  cards[kind].querySelector("[data-clear]")!.addEventListener("click", () => void clearSkin(kind));
-}
 
 // Size slider — live (debounced) so dragging it resizes the cat smoothly.
 let sizeTimer: number | undefined;
@@ -178,50 +143,378 @@ sizeInput.addEventListener("input", () => {
 });
 
 document.getElementById("resetAll")!.addEventListener("click", async () => {
-  await clearSkin("idle");
-  await clearSkin("typing");
-  config.preset = null; // back to the classic white cat
+  config.preset = null; // back to the default cat (Mochi)
+  config.scale = 220; // standard size
+  config.pos_x = null; // recenter the cat on next launch
+  config.pos_y = null;
   render();
   await persist();
 });
 
 // ------------------------------------------------------------------ //
-// Drag & drop uploads (Tauri intercepts OS file drops as native events)
+// Productivity: Pomodoro / reminders / stats / to-do
+//
+// This window edits its own copy of the productivity state, then saves +
+// broadcasts `productivity-updated` so the widget reapplies it live (mirrors
+// the skin/`config-updated` flow above).
 // ------------------------------------------------------------------ //
 
-function previewAt(x: number, y: number): HTMLElement | null {
-  const dpr = window.devicePixelRatio || 1;
-  const el = document.elementFromPoint(x / dpr, y / dpr);
-  return (el?.closest(".card") as HTMLElement | null)?.querySelector(".card__preview") ?? null;
-}
+let prod: ProductivityState = defaultState();
 
-function clearDragHighlight(): void {
-  document.querySelectorAll(".card__preview.is-dragover").forEach((n) => n.classList.remove("is-dragover"));
-}
+/** Numeric Pomodoro/reminder inputs, keyed by their ProductivitySettings field. */
+const numFields: [keyof ProductivitySettings, string][] = [
+  ["focus_min", "focusMin"],
+  ["short_break_min", "shortBreakMin"],
+  ["long_break_min", "longBreakMin"],
+  ["sessions_before_long", "sessionsBeforeLong"],
+  ["water_interval_min", "waterIntervalMin"],
+  ["summary_hour", "summaryHour"],
+];
+const healthToggle = document.getElementById("healthReminders") as HTMLInputElement;
+const eyeToggle = document.getElementById("eye2020") as HTMLInputElement;
+const chatterToggle = document.getElementById("chatter") as HTMLInputElement;
+const summaryToggle = document.getElementById("dailySummary") as HTMLInputElement;
+const suggestToggle = document.getElementById("smartSuggestions") as HTMLInputElement;
+const todoForm = document.getElementById("todoForm") as HTMLFormElement;
+const todoInput = document.getElementById("todoInput") as HTMLInputElement;
+const todoList = document.getElementById("todoList") as HTMLUListElement;
+const autostartToggle = document.getElementById("autostart") as HTMLInputElement;
+const aiEnabled = document.getElementById("aiEnabled") as HTMLInputElement;
+const aiPreset = document.getElementById("aiPreset") as HTMLSelectElement;
+const aiBaseUrl = document.getElementById("aiBaseUrl") as HTMLInputElement;
+const aiModel = document.getElementById("aiModel") as HTMLInputElement;
+const aiApiKey = document.getElementById("aiApiKey") as HTMLInputElement;
+const aiPersona = document.getElementById("aiPersona") as HTMLTextAreaElement;
+const aiTest = document.getElementById("aiTest") as HTMLButtonElement;
+const aiTestResult = document.getElementById("aiTestResult") as HTMLElement;
+const aiConfig = document.getElementById("aiConfig") as HTMLElement;
+const aiKeyToggle = document.getElementById("aiKeyToggle") as HTMLButtonElement;
+const factsList = document.getElementById("factsList") as HTMLUListElement;
+const profileHours = document.getElementById("profileHours") as HTMLElement;
 
-getCurrentWebview()
-  .onDragDropEvent((event) => {
-    const p = event.payload;
-    if (p.type === "enter" || p.type === "over") {
-      clearDragHighlight();
-      previewAt(p.position.x, p.position.y)?.classList.add("is-dragover");
-    } else if (p.type === "leave") {
-      clearDragHighlight();
-    } else if (p.type === "drop") {
-      const preview = previewAt(p.position.x, p.position.y);
-      clearDragHighlight();
-      const card = preview?.closest(".card") as HTMLElement | null;
-      const file = p.paths?.[0];
-      if (card && file) void setSkin(card.dataset.kind as Kind, file);
+let ai: AiConfig = { ...DEFAULT_AI };
+
+/** base_url + a model placeholder for each quick-pick provider. */
+const AI_PRESETS: Record<string, { base_url: string; model: string }> = {
+  ollama: { base_url: "http://localhost:11434/v1", model: "llama3.2" },
+  lmstudio: { base_url: "http://localhost:1234/v1", model: "local-model" },
+  openai: { base_url: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  openrouter: { base_url: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini" },
+  groq: { base_url: "https://api.groq.com/openai/v1", model: "llama-3.1-8b-instant" },
+};
+
+let aiTimer: number | undefined;
+/** Save AI config (debounced) + tell the chat window to re-read it. */
+function persistAi(immediate = false): void {
+  const flush = async () => {
+    try {
+      await saveAiConfig(ai);
+      await emit("ai-config-updated");
+      flashSaved();
+    } catch (e) {
+      console.error("saveAiConfig failed", e);
     }
-  })
-  .catch((e) => console.error("drag-drop listener failed", e));
+  };
+  if (aiTimer) clearTimeout(aiTimer);
+  if (immediate) {
+    aiTimer = undefined;
+    void flush();
+  } else {
+    aiTimer = window.setTimeout(() => void flush(), 300);
+  }
+}
+
+/** Guess which preset matches the current base_url (else "custom"). */
+function presetForBaseUrl(url: string): string {
+  for (const [key, p] of Object.entries(AI_PRESETS)) {
+    if (p.base_url === url) return key;
+  }
+  return "custom";
+}
+
+/** Collapse the AI config block while the assistant is off (keeps it calm). */
+function updateAiConfigVisibility(): void {
+  aiConfig.classList.toggle("is-hidden", !ai.enabled);
+}
+
+function renderAi(): void {
+  aiEnabled.checked = ai.enabled;
+  aiBaseUrl.value = ai.base_url;
+  aiModel.value = ai.model;
+  aiApiKey.value = ai.api_key;
+  aiPersona.value = ai.persona;
+  aiPreset.value = presetForBaseUrl(ai.base_url);
+  updateAiConfigVisibility();
+}
+
+/** Render the "what the cat knows" panel from the loaded productivity state. */
+function renderProfile(): void {
+  const hours = topHours(prod.profile.hour_focus);
+  profileHours.textContent = hours.length
+    ? `Jam paling produktif: ${hours.map(hourLabel).join(", ")}.`
+    : "Belum cukup data jam produktif — selesaikan beberapa sesi fokus.";
+
+  factsList.replaceChildren();
+  const facts = prod.profile.facts;
+  if (facts.length === 0) {
+    const li = document.createElement("li");
+    li.className = "todo__empty";
+    li.textContent = "Belum ada catatan. Ceritakan dirimu saat ngobrol 🐾";
+    factsList.appendChild(li);
+    return;
+  }
+  facts.forEach((fact, i) => {
+    const li = document.createElement("li");
+    li.className = "todo";
+    const text = document.createElement("span");
+    text.className = "todo__text";
+    text.textContent = fact;
+    const del = document.createElement("button");
+    del.className = "todo__del";
+    del.type = "button";
+    del.textContent = "✕";
+    del.setAttribute("aria-label", "Lupakan fakta ini");
+    del.addEventListener("click", () => {
+      prod.profile.facts.splice(i, 1);
+      renderProfile();
+      void persistProd(true);
+    });
+    li.append(text, del);
+    factsList.appendChild(li);
+  });
+}
+
+function wireAi(): void {
+  aiEnabled.addEventListener("change", () => {
+    ai.enabled = aiEnabled.checked;
+    updateAiConfigVisibility();
+    persistAi(true);
+  });
+  // Reveal / hide the API key for easier pasting + verification.
+  aiKeyToggle.addEventListener("click", () => {
+    const reveal = aiApiKey.type === "password";
+    aiApiKey.type = reveal ? "text" : "password";
+    aiKeyToggle.classList.toggle("is-on", reveal);
+  });
+  aiPreset.addEventListener("change", () => {
+    const p = AI_PRESETS[aiPreset.value];
+    if (p) {
+      ai.base_url = p.base_url;
+      ai.model = p.model;
+      renderAi();
+      persistAi(true);
+    }
+  });
+  aiBaseUrl.addEventListener("input", () => {
+    ai.base_url = aiBaseUrl.value.trim();
+    aiPreset.value = presetForBaseUrl(ai.base_url);
+    persistAi();
+  });
+  aiModel.addEventListener("input", () => {
+    ai.model = aiModel.value.trim();
+    persistAi();
+  });
+  aiApiKey.addEventListener("input", () => {
+    ai.api_key = aiApiKey.value;
+    persistAi();
+  });
+  aiPersona.addEventListener("input", () => {
+    ai.persona = aiPersona.value;
+    persistAi();
+  });
+  aiTest.addEventListener("click", async () => {
+    aiTestResult.className = "ai__result";
+    aiTestResult.textContent = "Menghubungi…";
+    aiTest.disabled = true;
+    try {
+      await saveAiConfig(ai); // make sure the test uses the latest fields
+      await pingAi(ai);
+      aiTestResult.textContent = "✓ Tersambung";
+      aiTestResult.classList.add("ok");
+    } catch (e) {
+      aiTestResult.textContent = `✗ ${e instanceof Error ? e.message : String(e)}`;
+      aiTestResult.classList.add("err");
+    } finally {
+      aiTest.disabled = false;
+    }
+  });
+}
+const statFocus = document.getElementById("statFocus") as HTMLElement;
+const statSessions = document.getElementById("statSessions") as HTMLElement;
+const statStreak = document.getElementById("statStreak") as HTMLElement;
+const levelBadge = document.getElementById("levelBadge") as HTMLElement;
+const levelFill = document.getElementById("levelFill") as HTMLElement;
+const levelXp = document.getElementById("levelXp") as HTMLElement;
+const levelHint = document.getElementById("levelHint") as HTMLElement;
+
+/** The cat's current level, derived from lifetime XP. */
+function currentLevel(): number {
+  return levelProgress(prod.stats.xp).level;
+}
+
+/** Paint the level badge + XP bar, the next-unlock hint, and preset locks. */
+function renderLevel(): void {
+  const lp = levelProgress(prod.stats.xp);
+  levelBadge.textContent = `Lv ${lp.level}`;
+  levelFill.style.width = `${Math.round(lp.ratio * 100)}%`;
+  levelXp.textContent = `${lp.into}/${lp.span} XP`;
+  const nextLocked = CAT_STYLES.find((s) => s.unlockLevel > lp.level);
+  levelHint.textContent = nextLocked
+    ? `Capai Lv ${nextLocked.unlockLevel} untuk membuka "${nextLocked.name}"`
+    : "Semua skin sudah terbuka! 🎉";
+  applyPresetLocks();
+}
+
+/** Grey out + badge the preset swatches the cat hasn't unlocked yet. */
+function applyPresetLocks(): void {
+  const level = currentLevel();
+  presetsGrid.querySelectorAll<HTMLElement>(".preset").forEach((el) => {
+    const need = Number(el.dataset.unlock || "1");
+    const locked = level < need;
+    el.classList.toggle("is-locked", locked);
+    const badge = el.querySelector<HTMLElement>(".preset__lock");
+    if (badge) {
+      badge.hidden = !locked;
+      badge.textContent = locked ? `🔒 Lv ${need}` : "";
+    }
+  });
+}
+
+let prodTimer: number | undefined;
+async function persistProd(immediate = false): Promise<void> {
+  const flush = async () => {
+    await saveProductivity(prod);
+    await emit("productivity-updated").catch((e) => console.error("emit failed", e));
+    flashSaved();
+  };
+  if (immediate) {
+    if (prodTimer) clearTimeout(prodTimer);
+    prodTimer = undefined;
+    await flush();
+    return;
+  }
+  if (prodTimer) clearTimeout(prodTimer);
+  prodTimer = window.setTimeout(() => void flush(), 250);
+}
+
+function renderStats(): void {
+  // Daily counters only count if they belong to today (they roll over at
+  // midnight; the widget owns the authoritative reset).
+  const isToday = prod.stats.day === todayStr();
+  statFocus.textContent = formatDuration(isToday ? prod.stats.focus_seconds_today : 0);
+  statSessions.textContent = String(isToday ? prod.stats.sessions_today : 0);
+  statStreak.textContent = String(prod.stats.streak_days);
+}
+
+function renderTodos(): void {
+  todoList.replaceChildren();
+  if (prod.todos.length === 0) {
+    const li = document.createElement("li");
+    li.className = "todo__empty";
+    li.textContent = "Belum ada tugas. Tambahkan satu di atas 🐾";
+    todoList.appendChild(li);
+    return;
+  }
+  for (const item of prod.todos) {
+    const li = document.createElement("li");
+    li.className = `todo${item.done ? " is-done" : ""}`;
+    li.dataset.id = item.id;
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = item.done;
+    cb.addEventListener("change", () => {
+      toggleTodo(prod.todos, item.id);
+      renderTodos();
+      void persistProd();
+    });
+
+    const text = document.createElement("span");
+    text.className = "todo__text";
+    text.textContent = item.text;
+
+    const del = document.createElement("button");
+    del.className = "todo__del";
+    del.type = "button";
+    del.textContent = "✕";
+    del.setAttribute("aria-label", "Hapus tugas");
+    del.addEventListener("click", () => {
+      removeTodo(prod.todos, item.id);
+      renderTodos();
+      void persistProd();
+    });
+
+    li.append(cb, text, del);
+    todoList.appendChild(li);
+  }
+}
+
+function renderProd(): void {
+  for (const [field, id] of numFields) {
+    (document.getElementById(id) as HTMLInputElement).value = String(prod.settings[field]);
+  }
+  healthToggle.checked = prod.settings.health_reminders;
+  eyeToggle.checked = prod.settings.eye_2020_enabled;
+  chatterToggle.checked = prod.settings.chatter;
+  summaryToggle.checked = prod.settings.daily_summary;
+  suggestToggle.checked = prod.settings.smart_suggestions;
+  renderLevel();
+  renderStats();
+  renderTodos();
+  renderProfile();
+}
+
+function wireProd(): void {
+  for (const [field, id] of numFields) {
+    const input = document.getElementById(id) as HTMLInputElement;
+    input.addEventListener("input", () => {
+      const raw = Math.round(Number(input.value) || 0);
+      // Hour-of-day is 0–23; the durations are all at least 1 minute.
+      const n = field === "summary_hour" ? Math.min(23, Math.max(0, raw)) : Math.max(1, raw);
+      (prod.settings[field] as number) = n;
+      void persistProd();
+    });
+  }
+  const bindToggle = (el: HTMLInputElement, key: "health_reminders" | "eye_2020_enabled" | "chatter" | "daily_summary" | "smart_suggestions") => {
+    el.addEventListener("change", () => {
+      prod.settings[key] = el.checked;
+      void persistProd(true);
+    });
+  };
+  bindToggle(healthToggle, "health_reminders");
+  bindToggle(eyeToggle, "eye_2020_enabled");
+  bindToggle(chatterToggle, "chatter");
+  bindToggle(summaryToggle, "daily_summary");
+  bindToggle(suggestToggle, "smart_suggestions");
+  todoForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (addTodo(prod.todos, todoInput.value)) {
+      todoInput.value = "";
+      renderTodos();
+      void persistProd(true);
+    }
+  });
+  // Autostart is OS-level state (not in productivity.json) — drive the plugin
+  // directly and re-sync the checkbox if the call fails.
+  autostartToggle.addEventListener("change", async () => {
+    try {
+      if (autostartToggle.checked) await enableAutostart();
+      else await disableAutostart();
+    } catch (e) {
+      console.error("autostart toggle failed", e);
+      autostartToggle.checked = await isAutostartEnabled().catch(() => false);
+    }
+  });
+}
 
 // ------------------------------------------------------------------ //
 // Bootstrap
 // ------------------------------------------------------------------ //
 
+wireTabs();
 buildPresets();
+wireProd();
+wireAi();
 
 (async () => {
   try {
@@ -230,4 +523,13 @@ buildPresets();
     console.error("get_config failed; using defaults", e);
   }
   render();
+
+  prod = await loadProductivity();
+  renderProd();
+
+  ai = await loadAiConfig();
+  renderAi();
+
+  // Reflect the real autostart state (separate from productivity.json).
+  autostartToggle.checked = await isAutostartEnabled().catch(() => false);
 })();

@@ -9,6 +9,17 @@
   box-sizing: border-box;
 }
 
+:root {
+  --bg: #2b2b3a;
+  --bg-2: #34344a;
+  --line: #4a4a66;
+  --text: #f4f4f8;
+  --muted: #aaaac4;
+  --accent: #ff9ec4;
+  --accent-ink: #2b1320;
+  --danger: #ff6b6b;
+}
+
 html,
 body {
   width: 100%;
@@ -20,43 +31,147 @@ body {
   cursor: default;
 }
 
-/* Pixel-styled menu panel (mirrors the look from src/style.css). The 6px
- * inset leaves room for the drop shadow so it isn't clipped by the window. */
+/* Pixel-styled menu panel. The 6px inset leaves room for the drop shadow so
+ * it isn't clipped by the (transparent) window. */
 .menu {
   position: absolute;
   top: 6px;
   left: 6px;
-  min-width: 168px;
-  list-style: none;
-  background: #2b2b3a;
-  color: #f4f4f8;
+  min-width: 196px;
+  background: var(--bg);
+  color: var(--text);
   border: 2px solid #6b6b85;
-  border-radius: 4px;
-  padding: 4px;
-  font-family: "Courier New", ui-monospace, monospace;
+  border-radius: 8px;
+  padding: 5px;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 13px;
   box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45);
+  /* Subtle appear animation so the menu feels responsive on open. */
+  animation: menuIn 0.12s ease;
+  transform-origin: top left;
 }
 
-.menu li {
-  padding: 6px 10px;
-  border-radius: 3px;
+@keyframes menuIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- Status header --- */
+.menu__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 7px;
+  margin-bottom: 4px;
+  border-bottom: 2px solid var(--line);
+  font-family: ui-monospace, "Courier New", monospace;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.menu__dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+/* Status colours per state (set via data-state in menu.ts). */
+.menu__status[data-state="focus"] .menu__dot {
+  background: #7be0a0;
+  box-shadow: 0 0 0 3px rgba(123, 224, 160, 0.18);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.menu__status[data-state="break"] .menu__dot {
+  background: #6cc6ff;
+  box-shadow: 0 0 0 3px rgba(108, 198, 255, 0.18);
+}
+.menu__status[data-state="paused"] .menu__dot {
+  background: #ffce6a;
+}
+.menu__status[data-state="focus"] .menu__status-text,
+.menu__status[data-state="break"] .menu__status-text {
+  color: var(--text);
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* --- Items --- */
+.menu__list {
+  list-style: none;
+}
+
+.menu__list li[data-action] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 5px;
   cursor: pointer;
   white-space: nowrap;
 }
 
-.menu li:hover {
-  background: #4a4a66;
+.menu__icon {
+  flex: 0 0 auto;
+  width: 18px;
+  text-align: center;
 }
 
-.menu li.sep {
-  height: 2px;
-  margin: 4px 2px;
-  padding: 0;
-  background: #4a4a66;
+.menu__text {
+  flex: 1;
+}
+
+.menu__hint {
+  flex: 0 0 auto;
+  margin-left: 14px;
+  font-family: ui-monospace, "Courier New", monospace;
+  font-size: 11px;
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+/* Keyboard/hover share a single highlight (managed in menu.ts). */
+.menu__list li.is-focused {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.menu__list li.is-focused .menu__hint {
+  color: var(--accent-ink);
+  opacity: 0.7;
+}
+
+/* Quit stands out as a destructive action when highlighted. */
+.menu__list li.is-danger.is-focused {
+  background: var(--danger);
+  color: #2b0c0c;
+}
+
+.menu__list li.is-disabled {
+  opacity: 0.38;
   cursor: default;
 }
 
-.menu li.sep:hover {
-  background: #4a4a66;
+/* --- Separator --- */
+.menu__list li.sep {
+  height: 2px;
+  margin: 5px 6px;
+  background: var(--line);
+  border-radius: 1px;
 }

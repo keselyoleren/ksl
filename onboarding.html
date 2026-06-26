@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Selamat datang — Keselyoleren</title>
+    <link rel="stylesheet" href="/src/onboarding.css" />
+  </head>
+  <body>
+    <main class="ob" id="card">
+      <div class="ob__cat" aria-hidden="true">🐱</div>
+      <h1 class="ob__title">Halo! Aku kucingmu 🐾</h1>
+      <p class="ob__lead">
+        Supaya aku bisa ikut "mengetik" dan bereaksi saat kamu kerja, aku perlu
+        izin <strong>Accessibility</strong> dari macOS.
+      </p>
+
+      <ul class="ob__why">
+        <li><span>👀</span> Aku cuma melihat <em>ritme</em> ketikanmu — bukan apa yang kamu ketik.</li>
+        <li><span>🔒</span> Tidak ada data yang dikirim ke mana pun. Semua tetap di perangkatmu.</li>
+        <li><span>⚡</span> Begitu izin aktif, aku langsung hidup — tanpa perlu restart.</li>
+      </ul>
+
+      <ol class="ob__steps">
+        <li>Klik tombol di bawah untuk membuka Pengaturan Sistem.</li>
+        <li>Cari <strong>Keselyoleren</strong>, lalu nyalakan sakelarnya.</li>
+      </ol>
+
+      <p class="ob__status" id="status" hidden></p>
+
+      <div class="ob__actions">
+        <button id="open" class="ob__btn ob__btn--primary" type="button">
+          Buka Pengaturan Sistem
+        </button>
+        <button id="later" class="ob__btn" type="button">Nanti saja</button>
+      </div>
+    </main>
+
+    <script type="module" src="/src/onboarding.ts"></script>
+  </body>
+</html>

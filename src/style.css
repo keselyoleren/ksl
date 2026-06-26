@@ -136,6 +136,32 @@ body {
   transition: transform 0.25s ease, border-radius 0.25s ease;
 }
 
+/* ------------------------------------------------------------------ *
+ * Mood: HAPPY — a brief celebratory hop when a focus session completes.
+ * Transient (added for ~1.3s), so it overrides the idle pose while it runs.
+ * ------------------------------------------------------------------ */
+#stage.happy #cat {
+  animation: happy-hop 0.4s ease-in-out 3;
+}
+@keyframes happy-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  40% {
+    transform: translateY(-12%) scale(1.05, 0.95);
+  }
+  70% {
+    transform: translateY(0) scale(0.97, 1.03);
+  }
+}
+
+/* CHEERFUL — a lasting glow once the user has a running streak. Skipped while
+ * dozing so a sleeping cat still reads as dimmed. */
+#stage.cheerful:not(.sleepy):not(.happy) #cat {
+  filter: saturate(1.14) brightness(1.04);
+}
+
 #zzz {
   position: absolute;
   top: 8%;
@@ -184,6 +210,54 @@ body {
   100% {
     opacity: 0;
     transform: translate(140%, -160%) rotate(8deg);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Pomodoro countdown badge — a small pixel pill at the bottom of the
+ * widget. Tinted green while focusing, blue on a break, dimmed when paused.
+ * ------------------------------------------------------------------ */
+#timer {
+  position: absolute;
+  left: 50%;
+  bottom: 2%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  padding: 2px 8px;
+  border: 2px solid #2b2b3a;
+  border-radius: 999px;
+  background: #57b894;
+  color: #11241d;
+  font-family: "Courier New", ui-monospace, monospace;
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1.1;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.4);
+}
+#timer[hidden] {
+  display: none;
+}
+/* Break phases read calmer (blue); focus keeps the energetic green above. */
+#timer.break {
+  background: #5aa9e6;
+  color: #0e2233;
+}
+/* Paused: drain the colour so it's clearly on hold. */
+#timer.paused {
+  background: #9a9aa8;
+  color: #1d1d28;
+  animation: timer-paused-blink 1.2s steps(1, end) infinite;
+}
+@keyframes timer-paused-blink {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  61%,
+  100% {
+    opacity: 0.45;
   }
 }
 

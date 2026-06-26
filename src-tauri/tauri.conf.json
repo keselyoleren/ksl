@@ -26,6 +26,21 @@
         "skipTaskbar": true,
         "shadow": false,
         "center": true
+      },
+      {
+        "label": "bubble",
+        "url": "bubble.html",
+        "width": 160,
+        "height": 48,
+        "x": -10000,
+        "y": -10000,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "focus": false
       }
     ],
     "security": {

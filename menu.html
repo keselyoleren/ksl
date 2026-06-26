@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,16 +8,56 @@
   </head>
   <body>
     <!-- The right-click context menu lives in its own fixed-size window so it
-         never grows/shrinks with the (resizable) cat widget window. -->
-    <ul id="menu" class="menu">
-      <li data-action="settings">⚙️ Pengaturan…</li>
-      <li class="sep" role="separator"></li>
-      <li data-action="idle">Ganti Skin (Idle)</li>
-      <li data-action="typing">Ganti Skin (Typing)</li>
-      <li class="sep" role="separator"></li>
-      <li data-action="reset">Reset ke Default</li>
-      <li data-action="quit">Keluar</li>
-    </ul>
+         never grows/shrinks with the (resizable) cat widget window. The status
+         header + focus label are filled in live by menu.ts on each open. -->
+    <div id="menu" class="menu">
+      <div class="menu__status" id="status" data-state="idle">
+        <span class="menu__dot"></span>
+        <span class="menu__status-text" id="statusText">Lagi santai 🐾</span>
+      </div>
+
+      <ul class="menu__list" id="list">
+        <li data-action="pomodoro-toggle">
+          <span class="menu__icon">🍅</span>
+          <span class="menu__text" id="focusLabel">Mulai Fokus</span>
+          <span class="menu__hint" id="hintFocus"></span>
+        </li>
+        <li data-action="pomodoro-stop" id="stopItem">
+          <span class="menu__icon">⏹</span>
+          <span class="menu__text">Stop Fokus</span>
+          <span class="menu__hint" id="hintStop"></span>
+        </li>
+        <li data-action="summary">
+          <span class="menu__icon">📊</span>
+          <span class="menu__text">Ringkasan hari ini</span>
+        </li>
+
+        <li class="sep" role="separator"></li>
+
+        <li data-action="chat">
+          <span class="menu__icon">💬</span>
+          <span class="menu__text">Ngobrol sama kucing</span>
+        </li>
+
+        <li class="sep" role="separator"></li>
+
+        <li data-action="settings">
+          <span class="menu__icon">⚙️</span>
+          <span class="menu__text">Pengaturan…</span>
+        </li>
+
+        <li class="sep" role="separator"></li>
+
+        <li data-action="reset">
+          <span class="menu__icon">♻️</span>
+          <span class="menu__text">Reset ke Default</span>
+        </li>
+        <li data-action="quit" class="is-danger">
+          <span class="menu__icon">🚪</span>
+          <span class="menu__text">Keluar</span>
+        </li>
+      </ul>
+    </div>
 
     <script type="module" src="/src/menu.ts"></script>
   </body>

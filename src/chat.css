@@ -1,0 +1,383 @@
+/* ------------------------------------------------------------------ *
+ * Ngobrol companion — one window, two shapes.
+ *   COMPACT : a small input pill parked under the cat. The cat replies in
+ *             its speech bubble above its head (driven via main.ts), so the
+ *             pill stays tiny and out of the way.
+ *   EXPANDED: a full conversation box (header + scrollable history + input).
+ * Frameless + transparent; a body gutter leaves room for the drop shadow.
+ * ------------------------------------------------------------------ */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  --bg: #1f1f2b;
+  --panel: #2b2b3a;
+  --panel-2: #34344a;
+  --line: #4a4a66;
+  --text: #f4f4f8;
+  --muted: #aaaac4;
+  --accent: #ff9ec4;
+  --accent-press: #ff7fb0;
+  --cat: #ffffff;
+  --cat-ink: #41414f;
+}
+
+html,
+body {
+  height: 100%;
+  background: transparent !important;
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  padding: 10px; /* gutter for the surface's shadow */
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cc {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  animation: ccIn 0.16s ease;
+}
+
+@keyframes ccIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The box chrome only applies when expanded. */
+.cc[data-mode="expanded"] {
+  background: var(--bg);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+/* Compact = just the input pill at the bottom; hide the box parts. */
+.cc[data-mode="compact"] {
+  justify-content: flex-end;
+}
+.cc[data-mode="compact"] .cc__head,
+.cc[data-mode="compact"] .cc__messages {
+  display: none;
+}
+
+/* --- Header (expanded only) --- */
+.cc__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px 9px 14px;
+  background: var(--panel);
+  border-bottom: 2px solid var(--line);
+}
+
+.cc__title {
+  font-family: ui-monospace, "Courier New", monospace;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text);
+  letter-spacing: 0.3px;
+}
+
+.cc__actions {
+  display: flex;
+  gap: 2px;
+}
+
+.cc__icon {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background 0.12s, color 0.12s;
+}
+
+.cc__icon:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+/* --- Messages (expanded only) --- */
+.cc__messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.msg {
+  max-width: 84%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  line-height: 1.42;
+  white-space: pre-wrap;
+  word-break: break-word;
+  animation: msgIn 0.16s ease;
+}
+
+@keyframes msgIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.msg--cat {
+  position: relative;
+  align-self: flex-start;
+  background: var(--cat);
+  color: var(--cat-ink);
+  font-weight: 600;
+  border-bottom-left-radius: 4px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+}
+
+.msg--cat::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  bottom: -4px;
+  width: 11px;
+  height: 11px;
+  background: var(--cat);
+  border-bottom-left-radius: 3px;
+  transform: rotate(45deg);
+}
+
+.msg--user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: #2b1320;
+  font-weight: 600;
+  border-bottom-right-radius: 4px;
+}
+
+.msg--error {
+  align-self: flex-start;
+  background: #4a2330;
+  color: #ffd7df;
+  border: 1px solid #7a3346;
+}
+
+/* Typing indicator (expanded). */
+.msg--typing {
+  align-self: flex-start;
+  background: var(--cat);
+  display: inline-flex;
+  gap: 4px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  border-bottom-left-radius: 4px;
+}
+.msg--typing span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b8b3c8;
+  animation: blink 1.2s infinite both;
+}
+.msg--typing span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.msg--typing span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* --- Notice (AI disabled; we force expanded so this is visible) --- */
+.cc__notice {
+  margin: 12px 14px;
+  padding: 14px;
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--muted);
+  font-size: 13px;
+}
+.cc__notice[hidden] {
+  display: none;
+}
+
+/* --- Input row --- */
+.cc__form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--panel);
+}
+
+/* Expanded: input row anchored under the message list. */
+.cc[data-mode="expanded"] .cc__form {
+  border-top: 2px solid var(--line);
+}
+
+/* Compact: the row IS the floating pill under the cat. */
+.cc[data-mode="compact"] .cc__form {
+  padding: 7px 8px 7px 14px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+/* Highlight the whole pill when the user is typing in it. */
+.cc[data-mode="compact"] .cc__form:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 3px rgba(255, 158, 196, 0.18);
+}
+
+.cc__avatar {
+  flex: 0 0 auto;
+  font-size: 17px;
+  line-height: 1;
+  transition: transform 0.18s ease;
+}
+/* The cat avatar gives a little nod while the reply is loading. */
+.cc.is-busy .cc__avatar {
+  animation: nod 0.9s ease-in-out infinite;
+}
+@keyframes nod {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  50% {
+    transform: translateY(1px) rotate(-6deg);
+  }
+}
+.cc[data-mode="expanded"] .cc__avatar {
+  display: none;
+}
+
+.cc__form input {
+  flex: 1;
+  min-width: 0;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.cc__form input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* In the compact pill the input blends into the bar (no inner box). */
+.cc[data-mode="compact"] .cc__form input {
+  background: transparent;
+  border-color: transparent;
+  padding: 7px 4px;
+}
+
+.cc__send {
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 34px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #2b1320;
+  font-size: 15px;
+  cursor: pointer;
+  transition: background 0.12s, transform 0.05s, opacity 0.12s;
+}
+.cc[data-mode="compact"] .cc__send {
+  border-radius: 999px;
+}
+.cc__send:hover:not(:disabled) {
+  background: var(--accent-press);
+}
+.cc__send:active:not(:disabled) {
+  transform: translateY(1px);
+}
+/* Disabled = nothing to send yet (muted, not "broken"). */
+.cc__send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* While a reply is loading, swap the arrow for a spinner. */
+.cc.is-busy .cc__send {
+  color: transparent;
+  opacity: 1;
+}
+.cc.is-busy .cc__send::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(43, 19, 32, 0.35);
+  border-top-color: #2b1320;
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.btn {
+  padding: 9px 14px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.btn:hover {
+  background: #41415c;
+}

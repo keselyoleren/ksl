@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Keselyoleren</title>
+    <link rel="stylesheet" href="/src/bubble.css" />
+  </head>
+  <body>
+    <!-- The speech bubble lives in its own transparent, frameless window so it
+         is never clipped by the small (resizable) cat widget window. #wrap is
+         measured and the window is shrink-wrapped to it, so any length of text
+         fits without being cut off. -->
+    <div id="wrap">
+      <div id="bubble"><span id="bubbleText"></span></div>
+    </div>
+
+    <script type="module" src="/src/bubble.ts"></script>
+  </body>
+</html>

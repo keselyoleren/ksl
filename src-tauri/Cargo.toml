@@ -18,8 +18,15 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 # `macos-private-api`  -> truly transparent window on macOS.
 # `protocol-asset`     -> lets the frontend load user-picked PNGs via convertFileSrc.
-tauri = { version = "2", features = ["macos-private-api", "protocol-asset"] }
+tauri = { version = "2", features = ["macos-private-api", "protocol-asset", "tray-icon"] }
 tauri-plugin-dialog = "2"
+# Native OS notifications for Pomodoro session/break transitions + reminders.
+tauri-plugin-notification = "2"
+# Global hotkeys (start/pause/stop focus from anywhere) + launch-at-login.
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
+# HTTP client (proxied, no CORS) for the OpenAI-compatible AI chat.
+tauri-plugin-http = "2"
 # Polling-based global key-state reader. Replaces `rdev`, whose macOS event-tap
 # decodes every keystroke into Unicode via Carbon and segfaults while typing
 # (force-closing the app). `device_query` never decodes key names -> no crash.

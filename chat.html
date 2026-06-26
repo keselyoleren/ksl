@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ngobrol — Keselyoleren</title>
+    <link rel="stylesheet" href="/src/chat.css" />
+  </head>
+  <body>
+    <!-- One unified companion. COMPACT: just a small input bar under the cat —
+         the cat replies in its speech bubble above its head. EXPANDED: a full
+         conversation box (header + scrollable history + input). Frameless +
+         transparent; the .cc surface adapts per data-mode. -->
+    <main class="cc" id="cc" data-mode="compact">
+      <header class="cc__head" data-tauri-drag-region>
+        <span class="cc__title" data-tauri-drag-region>🐱 Keselyoleren</span>
+        <div class="cc__actions">
+          <button id="clear" class="cc__icon" type="button" title="Bersihkan obrolan" aria-label="Bersihkan obrolan">🗑️</button>
+          <button id="close" class="cc__icon" type="button" title="Tutup" aria-label="Tutup">✕</button>
+        </div>
+      </header>
+
+      <div id="messages" class="cc__messages"></div>
+
+      <div id="notice" class="cc__notice" hidden>
+        <p>Asisten AI belum aktif. Aktifkan dulu untuk ngobrol 🐾</p>
+        <button id="openSettings" class="btn" type="button">Buka Pengaturan</button>
+      </div>
+
+      <form id="form" class="cc__form">
+        <span class="cc__avatar" aria-hidden="true">🐱</span>
+        <input
+          id="input"
+          type="text"
+          placeholder="Tanya kucing…"
+          autocomplete="off"
+          maxlength="2000"
+        />
+        <button id="toggle" class="cc__icon cc__icon--toggle" type="button" title="Perbesar jadi box" aria-label="Perbesar">⤢</button>
+        <button class="cc__send" type="submit" id="send" aria-label="Kirim">➤</button>
+      </form>
+    </main>
+
+    <script type="module" src="/src/chat.ts"></script>
+  </body>
+</html>

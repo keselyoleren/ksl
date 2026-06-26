@@ -9,65 +9,214 @@
   <body>
     <main class="page">
       <header class="page__head">
-        <h1>🐱 Pengaturan Kucing</h1>
-        <p>Pilih gaya kucing bawaan, atau unggah gambar kucingmu sendiri.</p>
+        <div class="page__title">
+          <h1>🐱 Pengaturan Kucing</h1>
+          <p>Atur tampilan, fokus, dan kepribadian kucingmu.</p>
+        </div>
+        <!-- Tab navigation. Buttons map to .panel via data-tab; wired in
+             settings.ts (wireTabs). Keeps a small window from becoming one long
+             overwhelming scroll. -->
+        <nav class="tabs" id="tabs" role="tablist" aria-label="Kategori pengaturan">
+          <button class="tab is-active" type="button" data-tab="look" role="tab">🎨 Tampilan</button>
+          <button class="tab" type="button" data-tab="focus" role="tab">🍅 Fokus</button>
+          <button class="tab" type="button" data-tab="personality" role="tab">🧠 Sifat</button>
+          <button class="tab" type="button" data-tab="ai" role="tab">🤖 AI</button>
+          <button class="tab" type="button" data-tab="progress" role="tab">📊 Progres</button>
+          <button class="tab" type="button" data-tab="system" role="tab">⚙️ Sistem</button>
+        </nav>
       </header>
 
-      <section class="presets">
-        <h2>Pilih Gaya</h2>
-        <div class="presets__grid" id="presets"></div>
-      </section>
+      <div class="panels">
+        <!-- ============================ TAMPILAN ============================ -->
+        <div class="panel is-active" id="panel-look" data-panel="look" role="tabpanel">
+          <section class="prod">
+            <h2>🎨 Gaya Kucing</h2>
+            <p class="note">Klik untuk mengganti skin. Yang terkunci membuka saat level naik.</p>
+            <div class="presets__grid" id="presets"></div>
+          </section>
 
-      <section class="cards">
-        <h2 class="cards__title">Atau unggah gambarmu sendiri</h2>
-        <!-- Idle skin -->
-        <article class="card" data-kind="idle">
-          <div class="card__preview" data-drop>
-            <img class="card__img" alt="Pratinjau idle" />
-            <span class="card__hint">Seret &amp; lepas gambar ke sini</span>
-          </div>
-          <div class="card__body">
-            <h2>Pose Diam (Idle)</h2>
-            <p class="card__name" data-name>Bawaan</p>
-            <div class="card__actions">
-              <button class="btn" data-pick>Pilih Gambar…</button>
-              <button class="btn btn--ghost" data-clear>Hapus</button>
+          <section class="prod">
+            <h2>📏 Ukuran</h2>
+            <div class="size__row">
+              <input id="size" type="range" min="100" max="600" step="5" />
+              <output id="sizeValue">220 px</output>
             </div>
-          </div>
-        </article>
-
-        <!-- Typing skin -->
-        <article class="card" data-kind="typing">
-          <div class="card__preview" data-drop>
-            <img class="card__img" alt="Pratinjau mengetik" />
-            <span class="card__hint">Seret &amp; lepas gambar ke sini</span>
-          </div>
-          <div class="card__body">
-            <h2>Pose Mengetik (Typing)</h2>
-            <p class="card__name" data-name>Bawaan</p>
-            <div class="card__actions">
-              <button class="btn" data-pick>Pilih Gambar…</button>
-              <button class="btn btn--ghost" data-clear>Hapus</button>
-            </div>
-          </div>
-        </article>
-      </section>
-
-      <section class="size">
-        <label for="size">Ukuran kucing</label>
-        <div class="size__row">
-          <input id="size" type="range" min="100" max="600" step="5" />
-          <output id="sizeValue">220 px</output>
+            <p class="note">Tip: kamu juga bisa scroll di atas kucing untuk mengubah ukuran, dan menyeretnya ke mana saja.</p>
+          </section>
         </div>
-      </section>
 
-      <footer class="page__foot">
-        <button class="btn btn--danger" id="resetAll">Reset ke Bawaan</button>
-        <p class="note">
-          Format didukung: PNG, JPG, GIF, WEBP, BMP. Disarankan gambar persegi &amp;
-          berlatar transparan (PNG).
-        </p>
-      </footer>
+        <!-- ============================= FOKUS ============================= -->
+        <div class="panel" id="panel-focus" data-panel="focus" role="tabpanel" hidden>
+          <section class="prod">
+            <h2>🍅 Fokus (Pomodoro)</h2>
+            <div class="prod__grid">
+              <label>Durasi fokus (menit)
+                <input type="number" id="focusMin" min="1" max="180" step="1" />
+              </label>
+              <label>Istirahat pendek (menit)
+                <input type="number" id="shortBreakMin" min="1" max="60" step="1" />
+              </label>
+              <label>Istirahat panjang (menit)
+                <input type="number" id="longBreakMin" min="1" max="120" step="1" />
+              </label>
+              <label>Sesi sebelum istirahat panjang
+                <input type="number" id="sessionsBeforeLong" min="1" max="12" step="1" />
+              </label>
+            </div>
+            <p class="note">Hotkey global: <b>Ctrl/Cmd + Alt + F</b> mulai/jeda · <b>Ctrl/Cmd + Alt + S</b> stop.</p>
+          </section>
+
+          <section class="prod">
+            <h2>💧 Pengingat Sehat</h2>
+            <label class="prod__toggle">
+              <input type="checkbox" id="healthReminders" />
+              <span>Aktifkan pengingat saat fokus</span>
+            </label>
+            <div class="prod__grid">
+              <label>Minum air tiap (menit)
+                <input type="number" id="waterIntervalMin" min="5" max="180" step="1" />
+              </label>
+              <label class="prod__toggle">
+                <input type="checkbox" id="eye2020" />
+                <span>Aturan mata 20-20-20</span>
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <!-- =========================== SIFAT ============================ -->
+        <div class="panel" id="panel-personality" data-panel="personality" role="tabpanel" hidden>
+          <section class="prod">
+            <h2>🧠 Kepribadian &amp; Kecerdasan</h2>
+            <label class="prod__toggle">
+              <input type="checkbox" id="chatter" />
+              <span>Sapaan &amp; obrolan kontekstual</span>
+            </label>
+            <label class="prod__toggle">
+              <input type="checkbox" id="smartSuggestions" />
+              <span>Saran fokus &amp; pengingat streak</span>
+            </label>
+            <label class="prod__toggle">
+              <input type="checkbox" id="dailySummary" />
+              <span>Ringkasan harian</span>
+            </label>
+            <label>Jam ringkasan (0–23)
+              <input type="number" id="summaryHour" min="0" max="23" step="1" />
+            </label>
+          </section>
+        </div>
+
+        <!-- ============================== AI ============================== -->
+        <div class="panel" id="panel-ai" data-panel="ai" role="tabpanel" hidden>
+          <section class="prod">
+            <h2>🤖 Asisten AI</h2>
+            <label class="prod__toggle">
+              <input type="checkbox" id="aiEnabled" />
+              <span>Aktifkan ngobrol dengan AI</span>
+            </label>
+            <p class="note">
+              Default <b>lokal (Ollama)</b> — data tidak keluar dari perangkat. Untuk cloud
+              (OpenAI/OpenRouter/dll), pilih preset lalu tempel API key. Key disimpan lokal.
+            </p>
+            <!-- Hidden while AI is off so the panel stays calm; settings.ts toggles. -->
+            <div class="ai__config" id="aiConfig">
+              <label>Preset penyedia
+                <select id="aiPreset">
+                  <option value="ollama">Ollama (lokal)</option>
+                  <option value="lmstudio">LM Studio (lokal)</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="groq">Groq</option>
+                  <option value="custom">Custom…</option>
+                </select>
+              </label>
+              <div class="prod__grid">
+                <label>Base URL
+                  <input type="text" id="aiBaseUrl" placeholder="http://localhost:11434/v1" autocomplete="off" spellcheck="false" />
+                </label>
+                <label>Model
+                  <input type="text" id="aiModel" placeholder="llama3.2" autocomplete="off" spellcheck="false" />
+                </label>
+              </div>
+              <label>API key (untuk cloud)
+                <div class="field--key">
+                  <input type="password" id="aiApiKey" placeholder="sk-…" autocomplete="off" />
+                  <button class="field__reveal" type="button" id="aiKeyToggle" aria-label="Tampilkan/sembunyikan key">👁</button>
+                </div>
+              </label>
+              <label>Persona (opsional)
+                <textarea id="aiPersona" rows="2" placeholder="Biarkan kosong untuk persona bawaan kucing."></textarea>
+              </label>
+              <div class="ai__test">
+                <button class="btn" type="button" id="aiTest">Tes koneksi</button>
+                <span id="aiTestResult" class="ai__result"></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="prod">
+            <h2>💡 Yang Kucing Ketahui Tentangmu</h2>
+            <p class="note" id="profileHours">Belum cukup data jam produktif.</p>
+            <ul class="todo__list" id="factsList"></ul>
+          </section>
+        </div>
+
+        <!-- =========================== PROGRES =========================== -->
+        <div class="panel" id="panel-progress" data-panel="progress" role="tabpanel" hidden>
+          <section class="prod prod--level">
+            <h2>⭐ Level Kucing</h2>
+            <div class="level__row">
+              <span class="level__badge" id="levelBadge">Lv 1</span>
+              <div class="level__bar"><div class="level__fill" id="levelFill"></div></div>
+              <span class="level__xp" id="levelXp">0/50 XP</span>
+            </div>
+            <p class="level__hint" id="levelHint"></p>
+          </section>
+
+          <section class="prod prod--stats">
+            <h2>📊 Statistik Hari Ini</h2>
+            <div class="stats__grid">
+              <div class="stat"><span class="stat__num" id="statFocus">0m</span><span class="stat__label">Fokus</span></div>
+              <div class="stat"><span class="stat__num" id="statSessions">0</span><span class="stat__label">Sesi</span></div>
+              <div class="stat"><span class="stat__num" id="statStreak">0</span><span class="stat__label">Streak (hari)</span></div>
+            </div>
+          </section>
+
+          <section class="prod">
+            <h2>✅ Tugas Kucing</h2>
+            <form class="todo__add" id="todoForm">
+              <input type="text" id="todoInput" placeholder="Tambah tugas…" maxlength="120" autocomplete="off" />
+              <button class="btn" type="submit">Tambah</button>
+            </form>
+            <ul class="todo__list" id="todoList"></ul>
+          </section>
+        </div>
+
+        <!-- ============================ SISTEM ============================ -->
+        <div class="panel" id="panel-system" data-panel="system" role="tabpanel" hidden>
+          <section class="prod">
+            <h2>⚙️ Sistem</h2>
+            <label class="prod__toggle">
+              <input type="checkbox" id="autostart" />
+              <span>Jalankan saat login</span>
+            </label>
+            <p class="note">
+              Kontrol cepat fokus juga tersedia di ikon tray (menu bar) dan lewat hotkey global.
+            </p>
+          </section>
+
+          <section class="prod prod--danger">
+            <h2>♻️ Reset</h2>
+            <p class="note">
+              Mengembalikan gaya kucing ke bawaan (Mochi), ukuran ke standar, dan posisi ke tengah layar.
+            </p>
+            <button class="btn btn--danger" id="resetAll">Reset ke Bawaan</button>
+          </section>
+        </div>
+      </div>
+
+      <!-- Subtle, auto-dismissing confirmation that a change was saved. -->
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden>✓ Tersimpan</div>
     </main>
 
     <script type="module" src="/src/settings.ts"></script>

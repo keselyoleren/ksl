@@ -8,21 +8,78 @@
  *   - loads & persists config (custom skin paths + last size)
  */
 
-import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open } from "@tauri-apps/plugin-dialog";
-import { catStyleById, type CatStyle } from "./catStyles";
+import { catStyleById, stylesUnlockedAt, type CatStyle } from "./catStyles";
+import {
+  initPomodoro,
+  tick as pomodoroTick,
+  start as pomodoroStart,
+  togglePause as pomodoroTogglePause,
+  stop as pomodoroStop,
+  isActive as pomodoroActive,
+  isFocusing,
+  restore as pomodoroRestore,
+  serialize as pomodoroSerialize,
+  getPhase as pomodoroPhase,
+  remainingMs as pomodoroRemaining,
+  isPaused as pomodoroIsPaused,
+  type Phase,
+  type PomodoroSnapshot,
+} from "./pomodoro";
+import {
+  initStats,
+  getState,
+  setState,
+  addFocusSeconds,
+  recordSessionComplete,
+  flush,
+} from "./stats";
+import { loadProductivity, todayStr } from "./productivity";
+import { initSpeech, say } from "./speech";
+import { notify } from "./notify";
+import { initReminders, tickReminders, type ReminderKind } from "./reminders";
+import * as dialog from "./dialog";
+import { register } from "@tauri-apps/plugin-global-shortcut";
 
-/** Image formats the user may upload as a custom skin. */
-const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+/** Global hotkeys: toggle focus / stop focus from anywhere on the system. */
+const HOTKEY_TOGGLE = "CommandOrControl+Alt+F";
+const HOTKEY_STOP = "CommandOrControl+Alt+S";
+
+async function registerHotkeys(): Promise<void> {
+  try {
+    await register(HOTKEY_TOGGLE, (e) => {
+      if (e.state !== "Pressed") return; // ignore the key-up half
+      if (!pomodoroActive()) pomodoroStart();
+      else pomodoroTogglePause();
+    });
+    await register(HOTKEY_STOP, (e) => {
+      if (e.state !== "Pressed") return;
+      pomodoroStop();
+    });
+  } catch (err) {
+    // A taken combo / missing permission shouldn't break the widget.
+    console.error("global hotkey registration failed", err);
+  }
+}
 
 /** Mirrors the Rust `PetConfig` struct (serde => snake_case keys). */
 interface PetConfig {
-  idle_skin: string | null;
-  typing_skin: string | null;
   preset: string | null;
   scale: number | null;
+  /** Last window top-left (physical px) so the cat reappears where it was left. */
+  pos_x: number | null;
+  pos_y: number | null;
+}
+
+/** Mirrors the Rust `SessionSnapshot` struct (serde => snake_case keys). */
+interface RustSession {
+  phase: string;
+  deadline_ms: number;
+  paused: boolean;
+  paused_remaining_ms: number;
+  completed: number;
 }
 
 const pet = document.getElementById("pet") as HTMLImageElement;
@@ -31,13 +88,15 @@ const stage = document.getElementById("stage") as HTMLDivElement;
 const cat = document.getElementById("cat") as HTMLDivElement;
 const zzz = document.getElementById("zzz") as HTMLDivElement;
 const sweat = document.getElementById("sweat") as HTMLDivElement;
+const timer = document.getElementById("timer") as HTMLDivElement;
+const timerText = document.getElementById("timerText") as HTMLSpanElement;
 const appWindow = getCurrentWindow();
 
 // Seed from the default style (Bongo Cat) so the first paint is correct even
 // before the saved config loads.
 const defaults = catStyleById(null).skins();
 
-let config: PetConfig = { idle_skin: null, typing_skin: null, preset: null, scale: null };
+let config: PetConfig = { preset: null, scale: null, pos_x: null, pos_y: null };
 let idleSrc = defaults.idle;
 let typingFrames: string[] = defaults.typing;
 let typingIndex = 0;
@@ -87,15 +146,9 @@ function rebuildEyes(style: CatStyle): void {
   }
 }
 
-/**
- * Pupils overlay any `tracksEyes` style whose face isn't hidden by an uploaded
- * image. Custom uploads keep their own baked-in face, so the overlay stays
- * hidden for the pose they cover.
- */
+/** Pupils overlay any `tracksEyes` style. */
 function shouldOverlayEyes(): boolean {
-  const style = catStyleById(config.preset);
-  if (!style.tracksEyes) return false;
-  return typing ? config.typing_skin === null : config.idle_skin === null;
+  return catStyleById(config.preset).tracksEyes;
 }
 
 function updateEyesVisibility(): void {
@@ -106,19 +159,13 @@ function updateEyesVisibility(): void {
 // Skin resolution
 // ------------------------------------------------------------------ //
 
-/** Build an asset:// URL for a local file, cache-busted so edits refresh. */
-function assetUrl(path: string): string {
-  return `${convertFileSrc(path)}?v=${Date.now()}`;
-}
-
 /** Recompute the active idle/typing sources from the current config. */
 function resolveSkins(): void {
-  // The chosen style (generated palette or image sprite) provides the frames;
-  // an uploaded image, if present, overrides the corresponding pose.
+  // The chosen style provides every frame.
   const style = catStyleById(config.preset);
   const styleSkins = style.skins();
-  idleSrc = config.idle_skin ? assetUrl(config.idle_skin) : styleSkins.idle;
-  typingFrames = config.typing_skin ? [assetUrl(config.typing_skin)] : styleSkins.typing;
+  idleSrc = styleSkins.idle;
+  typingFrames = styleSkins.typing;
   typingIndex = 0;
   pet.src = typing ? typingFrames[0] : idleSrc;
   // Rebuild the pupil overlay for this style (layout differs per art grid)
@@ -205,6 +252,7 @@ function onKeystroke(): void {
     tired = true;
     applyMoods();
   }
+  maybeSuggestFocus(now);
 }
 
 /** Periodic check: cool the cat down, or let it fall asleep. */
@@ -216,12 +264,241 @@ function moodTick(): void {
     tired = false;
     changed = true;
   }
-  if (!sleepy && now - lastActivity >= SLEEP_AFTER) {
+  // A focusing cat stays awake on duty — never doze mid-session.
+  if (!sleepy && !isFocusing() && now - lastActivity >= SLEEP_AFTER) {
     sleepy = true;
     tired = false; // a dozing cat isn't "tired", it's out cold
     changed = true;
   }
   if (changed) applyMoods();
+}
+
+// ------------------------------------------------------------------ //
+// Pomodoro — the productivity heart. The state machine lives in
+// pomodoro.ts; here we just reflect it onto the countdown overlay and feed
+// the focus stats. (Speech/notifications are wired in init().)
+// ------------------------------------------------------------------ //
+
+/** ms -> "MM:SS" (rounding up so the last second shows 00:01, not 00:00). */
+function fmtClock(ms: number): string {
+  const total = Math.ceil(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function isBreak(phase: Phase): boolean {
+  return phase === "short_break" || phase === "long_break";
+}
+
+/** Streak (days) at which the cat takes on a lasting cheerful glow. */
+const STREAK_CHEERFUL_MIN = 3;
+
+let happyTimer: number | undefined;
+/** Brief celebratory hop, e.g. when a focus session completes. */
+function celebrate(): void {
+  stage.classList.add("happy");
+  if (happyTimer) clearTimeout(happyTimer);
+  happyTimer = window.setTimeout(() => stage.classList.remove("happy"), 1300);
+}
+
+/** Reflect the running streak as a lasting "cheerful" vibe on the cat. */
+function applyPetVibe(): void {
+  stage.classList.toggle("cheerful", getState().stats.streak_days >= STREAK_CHEERFUL_MIN);
+}
+
+/** Paint the countdown badge for the current phase / remaining time. */
+function renderTimer(remainingMs: number, phase: Phase, paused: boolean): void {
+  if (phase === "idle") {
+    timer.hidden = true;
+    return;
+  }
+  timer.hidden = false;
+  timer.classList.toggle("break", isBreak(phase));
+  timer.classList.toggle("paused", paused);
+  timerText.textContent = fmtClock(remainingMs);
+}
+
+/**
+ * React to a Pomodoro phase change: bank stats, then let the cat speak +
+ * fire a native notification. Kept here (not in pomodoro.ts) so all side
+ * effects live with the DOM/IPC.
+ */
+function announcePhase(next: Phase, prev: Phase): void {
+  // Idle -> focus: a fresh session starts.
+  if (prev === "idle" && next === "focus") {
+    say(dialog.focusStart());
+    return;
+  }
+  // Any -> idle: the user stopped the cycle.
+  if (next === "idle") {
+    say("Oke, istirahat dulu ya 🐾");
+    return;
+  }
+  // Focus -> break: a focus block finished. Bank it, celebrate the streak.
+  if (prev === "focus" && isBreak(next)) {
+    const result = recordSessionComplete();
+    celebrate();
+    applyPetVibe();
+    const body = dialog.sessionDone(next === "long_break");
+    say(body);
+    void notify("Sesi fokus selesai! 🎉", body);
+    // Leveling up trumps a streak shout — and may unlock new skins.
+    if (result.leveledUp) {
+      const unlocked = stylesUnlockedAt(result.level).map((s) => s.name);
+      const msg = dialog.levelUp(result.level, unlocked);
+      say(msg);
+      void notify(`Level ${result.level}! ⭐`, msg);
+    } else if (result.streak >= 2 && result.streak % 3 === 0) {
+      say(dialog.streakMilestone(result.streak));
+    }
+    return;
+  }
+  // Break -> focus: the cycle auto-continues.
+  if (isBreak(prev) && next === "focus") {
+    const body = dialog.breakResume();
+    say(body);
+    void notify("Waktunya fokus", body);
+  }
+}
+
+/** Turn a fired health reminder into a speech bubble + notification. */
+function announceReminder(kind: ReminderKind): void {
+  if (kind === "water") {
+    const body = dialog.waterReminder();
+    say(body);
+    void notify("Pengingat sehat", body);
+  } else {
+    const body = dialog.eyeReminder();
+    say(body);
+    void notify("Aturan 20-20-20", body);
+  }
+}
+
+// ------------------------------------------------------------------ //
+// Smart nudges & daily summary — proactive "smarts" layered on top of the
+// stats. Cheap checks run from the 1s interval, gated by once-a-day /
+// cooldown flags so the cat stays helpful, not naggy.
+// ------------------------------------------------------------------ //
+
+/** Keystrokes within TYPING_WINDOW that mark a focused "burst". */
+const SUGGEST_KEYS = 40;
+/** Don't re-suggest starting a session more often than this. */
+const SUGGEST_COOLDOWN = 10 * 60_000;
+let lastSuggestAt = 0;
+/** Late-night warning fires at most once per app run. */
+let lateNightWarned = false;
+
+/**
+ * When the user is clearly typing hard but no session is running, offer to
+ * start one. Called from `onKeystroke` (reuses the pruned `keystrokes` window).
+ */
+function maybeSuggestFocus(now: number): void {
+  if (!getState().settings.smart_suggestions) return;
+  if (pomodoroActive()) return;
+  if (keystrokes.length < SUGGEST_KEYS) return;
+  if (now - lastSuggestAt < SUGGEST_COOLDOWN) return;
+  lastSuggestAt = now;
+  say(dialog.suggestFocus());
+}
+
+/**
+ * Evening daily summary, streak-protection nudge, and a late-night health
+ * warning. `last_summary_day` is the shared once-per-day gate for the two
+ * evening messages (they're mutually exclusive: summary needs sessions today,
+ * the nudge needs none) so the cat speaks at most once each evening.
+ */
+function smartTick(): void {
+  const { settings, stats } = getState();
+  const today = todayStr();
+  const isToday = stats.day === today;
+  const sessionsToday = isToday ? stats.sessions_today : 0;
+  const hour = new Date().getHours();
+  const part = dialog.partOfDay();
+
+  // Evening recap (once/day), only with something to report.
+  if (
+    settings.daily_summary &&
+    hour >= settings.summary_hour &&
+    sessionsToday > 0 &&
+    stats.last_summary_day !== today
+  ) {
+    stats.last_summary_day = today;
+    flush();
+    const body = dialog.dailySummary(stats);
+    say(body);
+    void notify("Ringkasan hari ini", body);
+    return;
+  }
+
+  // Don't-break-the-streak nudge (evening, once/day, no session yet today).
+  if (
+    settings.smart_suggestions &&
+    (part === "sore" || part === "malam") &&
+    stats.streak_days > 0 &&
+    stats.last_active_day !== today &&
+    sessionsToday === 0 &&
+    stats.last_summary_day !== today
+  ) {
+    stats.last_summary_day = today;
+    flush();
+    say(dialog.streakProtect(stats.streak_days));
+    return;
+  }
+
+  // Late-night health warning — only if the user is actually active.
+  if (
+    settings.chatter &&
+    part === "larut" &&
+    !lateNightWarned &&
+    Date.now() - lastActivity < 60_000
+  ) {
+    lateNightWarned = true;
+    say(dialog.lateNight());
+  }
+}
+
+/**
+ * Wire the pure state machine to settings, the overlay, stats and moods, then
+ * resume any session that was running when the app last closed. Returns the
+ * resume outcome so the caller can greet the user about it.
+ */
+async function setupPomodoro(): Promise<"resumed" | "expired" | "idle"> {
+  initReminders(() => getState().settings, announceReminder);
+  initPomodoro(() => getState().settings, {
+    onTick(remainingMs, phase, paused) {
+      renderTimer(remainingMs, phase, paused);
+      // Count focus time as it accrues (one tick == one second).
+      if (phase === "focus" && !paused) addFocusSeconds(1);
+    },
+    onPhaseChange(next, prev) {
+      renderTimer(0, next, false);
+      announcePhase(next, prev);
+      // While focusing the cat must not doze off; treat it as activity.
+      if (next === "focus") registerActivity();
+      applyMoods();
+    },
+    onPersist: persistSession,
+  });
+
+  // Resume a session interrupted by a quit/restart.
+  let result: "resumed" | "expired" | "idle" = "idle";
+  try {
+    const snap = fromRustSession(await invoke<RustSession>("get_session"));
+    result = pomodoroRestore(snap);
+    if (result === "resumed") {
+      // Paint the countdown straight away (don't wait for the next 1s tick).
+      renderTimer(pomodoroRemaining(), pomodoroPhase(), pomodoroIsPaused());
+      // A resumed focus is "active" — don't let the cat doze on launch.
+      if (pomodoroPhase() === "focus") registerActivity();
+    } else if (result === "expired") {
+      // Clear the stale snapshot so it isn't offered again next launch.
+      persistSession(pomodoroSerialize());
+    }
+  } catch (e) {
+    console.error("session restore failed", e);
+  }
+  return result;
 }
 
 // ------------------------------------------------------------------ //
@@ -237,38 +514,64 @@ function persistConfig(): void {
 }
 
 // ------------------------------------------------------------------ //
-// Context menu
+// Pomodoro session snapshot — persisted so an in-progress session survives a
+// restart. Transitions are rare (start/pause/phase change/stop), so we save
+// immediately rather than debounce: the snapshot is always durable on quit.
 // ------------------------------------------------------------------ //
 
-async function pickSkin(kind: "idle" | "typing"): Promise<void> {
-  const selected = await open({
-    multiple: false,
-    directory: false,
-    filters: [{ name: "Gambar", extensions: IMAGE_EXTENSIONS }],
-  });
-  if (typeof selected !== "string") return; // cancelled
-  // Copy the upload into app data so it survives if the original is moved.
-  const stored = await invoke<string>("import_image", { kind, src: selected });
-  if (kind === "idle") config.idle_skin = stored;
-  else config.typing_skin = stored;
-  resolveSkins();
-  persistConfig();
+function toRustSession(s: PomodoroSnapshot): RustSession {
+  return {
+    phase: s.phase,
+    deadline_ms: s.deadline,
+    paused: s.paused,
+    paused_remaining_ms: s.pausedRemaining,
+    completed: s.completed,
+  };
 }
+
+function fromRustSession(s: RustSession): PomodoroSnapshot {
+  return {
+    phase: (s.phase || "idle") as Phase,
+    deadline: s.deadline_ms || 0,
+    paused: !!s.paused,
+    pausedRemaining: s.paused_remaining_ms || 0,
+    completed: s.completed || 0,
+  };
+}
+
+function persistSession(snapshot: PomodoroSnapshot): void {
+  invoke("save_session", { snapshot: toRustSession(snapshot) }).catch((e) =>
+    console.error("save_session failed", e),
+  );
+}
+
+// ------------------------------------------------------------------ //
+// Context menu
+// ------------------------------------------------------------------ //
 
 async function handleMenuAction(action: string): Promise<void> {
   switch (action) {
     case "settings":
       await invoke("open_settings").catch((e) => console.error("open_settings failed", e));
       break;
-    case "idle":
-      await pickSkin("idle");
+    case "pomodoro-toggle":
+      // No session yet -> start one; otherwise toggle pause/resume.
+      if (!pomodoroActive()) pomodoroStart();
+      else pomodoroTogglePause();
       break;
-    case "typing":
-      await pickSkin("typing");
+    case "pomodoro-stop":
+      pomodoroStop();
       break;
+    case "summary": {
+      // On-demand recap. If the in-memory day is stale (app left open past
+      // midnight with no activity), the figures are last known — show a fresh
+      // "no sessions yet" line instead.
+      const { stats } = getState();
+      say(stats.day === todayStr() ? dialog.dailySummary(stats) : dialog.dailySummary({ ...stats, focus_seconds_today: 0, sessions_today: 0 }));
+      break;
+    }
     case "reset":
-      config.idle_skin = null;
-      config.typing_skin = null;
+      config.preset = null; // back to the default cat (Mochi)
       resolveSkins();
       persistConfig();
       break;
@@ -329,6 +632,47 @@ async function init(): Promise<void> {
   // Live-apply changes made in the settings window.
   await listen("config-updated", () => void reloadConfig());
 
+  // Load productivity state (Pomodoro settings, stats, to-dos) and wire the
+  // timer to it. Settings changes are broadcast just like skin changes.
+  initSpeech();
+  await initStats();
+  const resume = await setupPomodoro();
+  applyPetVibe();
+  void registerHotkeys();
+  // A one-off contextual hello on launch (not on hot-reload spam: init runs
+  // once per app load). Small delay so the bubble window has finished loading
+  // its listener (events aren't buffered). If a session was resumed (or expired
+  // while away), the cat mentions it right after the greeting.
+  if (getState().settings.chatter) {
+    window.setTimeout(() => {
+      say(dialog.greeting(getState().stats));
+      if (resume === "resumed") say("Lanjut fokus ya 🐾");
+      else if (resume === "expired") say("Sesi fokus terakhir kelar pas aku tidur 😴");
+    }, 1500);
+  }
+
+  // First run: if the OS still gates the global key hook (macOS Accessibility),
+  // show a friendly onboarding window explaining why — and celebrate the moment
+  // permission is granted, no relaunch needed.
+  try {
+    if (await invoke<boolean>("needs_accessibility")) {
+      void invoke("open_onboarding").catch((e) => console.error("open_onboarding failed", e));
+    }
+  } catch (e) {
+    console.error("needs_accessibility check failed", e);
+  }
+  await listen("accessibility-granted", () => {
+    if (getState().settings.chatter) say("Yey, sekarang aku bisa lihat ketikanmu! 🐾");
+  });
+  await listen("productivity-updated", async () => {
+    try {
+      setState(await loadProductivity());
+      applyPetVibe();
+    } catch (e) {
+      console.error("productivity reload failed", e);
+    }
+  });
+
   // The whole cat leans toward the global cursor, and the generated-cat
   // pupils (which inherit --lx/--ly) track it too. Mouse movement also
   // counts as activity, so the cat won't fall asleep while in use.
@@ -339,9 +683,22 @@ async function init(): Promise<void> {
     registerActivity();
   });
 
-  // Drive the tired/sleepy moods once a second.
+  // Drive the tired/sleepy moods and the Pomodoro countdown once a second.
   applyMoods();
-  window.setInterval(moodTick, 1000);
+  window.setInterval(() => {
+    moodTick();
+    pomodoroTick();
+    tickReminders(isFocusing());
+    smartTick();
+  }, 1000);
+
+  // Remember where the user drags the cat (physical px), so it reappears there
+  // next launch. Reuses the debounced config save, so a drag won't hammer disk.
+  void appWindow.onMoved(({ payload }) => {
+    config.pos_x = payload.x;
+    config.pos_y = payload.y;
+    persistConfig();
+  });
 
   // Scroll-to-resize. Up = bigger, down = smaller; Rust clamps the range.
   window.addEventListener(

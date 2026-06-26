@@ -22,6 +22,16 @@
         <!-- Sweat drop, shown when the cat is worn out from fast typing. -->
         <div id="sweat" aria-hidden="true" hidden></div>
       </div>
+
+      <!-- Pomodoro countdown badge, shown only while a session runs. The
+           `focus` / `break` class tints it; `paused` dims it. Sits in #stage
+           (not #cat) so the cat's mood wobble doesn't move it. -->
+      <div id="timer" aria-hidden="true" hidden>
+        <span id="timerText">00:00</span>
+      </div>
+
+      <!-- The speech bubble lives in its own window (bubble.html) so long
+           messages are never clipped by this small widget; see speech.ts. -->
     </div>
 
     <!-- The right-click context menu lives in its own fixed-size window
