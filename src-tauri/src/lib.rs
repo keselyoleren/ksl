@@ -132,6 +132,10 @@ fn remove_imported_image(app: AppHandle, path: String) -> Result<(), String> {
 #[tauri::command]
 fn open_settings(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("settings") {
+        // Already open: un-minimize, reveal and focus it (it may be hidden
+        // behind the always-on-top widget on Windows).
+        let _ = win.unminimize();
+        win.show().map_err(|e| e.to_string())?;
         win.set_focus().map_err(|e| e.to_string())?;
         return Ok(());
     }
@@ -140,6 +144,9 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
         .inner_size(440.0, 600.0)
         .min_inner_size(380.0, 480.0)
         .resizable(true)
+        .maximizable(true)
+        .center()
+        .focused(true)
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())

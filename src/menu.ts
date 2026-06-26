@@ -11,6 +11,7 @@
  */
 
 import { emit } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 
@@ -28,10 +29,25 @@ async function fitToPanel(): Promise<void> {
   await win.setSize(new LogicalSize(Math.ceil(rect.right) + 6, Math.ceil(rect.bottom) + 6));
 }
 
-panel.addEventListener("click", (e) => {
+panel.addEventListener("click", async (e) => {
   const li = (e.target as HTMLElement).closest("li[data-action]") as HTMLElement | null;
-  if (!li?.dataset.action) return;
-  void emit("menu-action", li.dataset.action);
+  const action = li?.dataset.action;
+  if (!action) return;
+
+  // IMPORTANT: dispatch the action and *await* it BEFORE hiding the window.
+  // On Windows (WebView2) hiding the webview first drops the in-flight IPC
+  // message, so the action would silently never reach the backend.
+  try {
+    if (action === "settings") {
+      // Backend-only command — invoke directly instead of round-tripping
+      // through the main window's event listener (more reliable on Windows).
+      await invoke("open_settings");
+    } else {
+      await emit("menu-action", action);
+    }
+  } catch (err) {
+    console.error("menu action failed", action, err);
+  }
   dismiss();
 });
 
