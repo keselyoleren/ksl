@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Keselyoleren</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <!-- The whole widget is a single draggable image of the cat. -->
+    <div id="stage" data-tauri-drag-region>
+      <!-- #cat leans toward the cursor so the cat "looks" at the mouse,
+           and carries the mood (tired/sleepy) animations. -->
+      <div id="cat">
+        <img id="pet" alt="Keselyoleren" draggable="false" />
+        <!-- Movable pupils overlaid on the default cat (built in main.ts). -->
+        <div id="eyes" aria-hidden="true" hidden></div>
+        <!-- Floating sleep "z"s, shown when the cat dozes off. -->
+        <div id="zzz" aria-hidden="true" hidden>
+          <span>z</span><span>z</span><span>z</span>
+        </div>
+        <!-- Sweat drop, shown when the cat is worn out from fast typing. -->
+        <div id="sweat" aria-hidden="true" hidden></div>
+      </div>
+    </div>
+
+    <!-- The right-click context menu lives in its own fixed-size window
+         (menu.html) so it never scales with the resizable cat. -->
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

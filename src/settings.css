@@ -1,0 +1,286 @@
+/* ------------------------------------------------------------------ *
+ * Settings window — a normal, opaque, scrollable page (unlike the
+ * transparent widget). Dark pixel-ish theme to match the cat's menu.
+ * ------------------------------------------------------------------ */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  --bg: #1f1f2b;
+  --panel: #2b2b3a;
+  --panel-2: #34344a;
+  --line: #4a4a66;
+  --text: #f4f4f8;
+  --muted: #aaaac4;
+  --accent: #ff9ec4;
+  --accent-press: #ff7fb0;
+  --danger: #ff6b6b;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 14px;
+  overflow-y: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 22px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.page__head h1 {
+  font-size: 20px;
+  letter-spacing: 0.5px;
+}
+
+.page__head p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* --- Preset picker --- */
+.presets h2,
+.cards__title {
+  font-size: 13px;
+  font-weight: normal;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.presets__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 10px;
+}
+
+.preset {
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 6px 6px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transition: border-color 0.1s, transform 0.05s;
+}
+
+.preset:hover {
+  border-color: var(--muted);
+}
+
+.preset:active {
+  transform: translateY(1px);
+}
+
+.preset.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(255, 158, 196, 0.25);
+}
+
+.preset img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: repeating-conic-gradient(#262633 0% 25%, #20202b 0% 50%) 50% / 12px 12px;
+  border-radius: 5px;
+  -webkit-user-drag: none;
+}
+
+.preset span {
+  font-size: 11px;
+  text-align: center;
+  color: var(--text);
+}
+
+/* --- Skin cards --- */
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.cards__title {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+@media (max-width: 520px) {
+  .cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.card__preview {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: repeating-conic-gradient(#262633 0% 25%, #20202b 0% 50%) 50% / 20px 20px;
+  border-bottom: 2px solid var(--line);
+  transition: outline 0.1s;
+  outline: 2px dashed transparent;
+  outline-offset: -8px;
+}
+
+.card__preview.is-dragover {
+  outline-color: var(--accent);
+  background: #3a2a33;
+}
+
+.card__img {
+  max-width: 78%;
+  max-height: 78%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+.card__hint {
+  position: absolute;
+  bottom: 8px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.card__body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card__body h2 {
+  font-size: 14px;
+}
+
+.card__name {
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+  min-height: 16px;
+}
+
+.card__actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* --- Size slider --- */
+.size {
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.size label {
+  font-size: 13px;
+}
+
+.size__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.size input[type="range"] {
+  flex: 1;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.size output {
+  min-width: 64px;
+  text-align: right;
+  color: var(--muted);
+}
+
+/* --- Footer --- */
+.page__foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* --- Buttons --- */
+.btn {
+  flex: 1;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 2px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.1s, transform 0.05s;
+}
+
+.btn:hover {
+  background: #41415c;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn--ghost {
+  flex: 0 0 auto;
+}
+
+.btn--danger {
+  align-self: flex-start;
+  border-color: var(--danger);
+  color: var(--danger);
+  flex: 0 0 auto;
+}
+
+.btn--danger:hover {
+  background: rgba(255, 107, 107, 0.15);
+}

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Menu — Keselyoleren</title>
+    <link rel="stylesheet" href="/src/menu.css" />
+  </head>
+  <body>
+    <!-- The right-click context menu lives in its own fixed-size window so it
+         never grows/shrinks with the (resizable) cat widget window. -->
+    <ul id="menu" class="menu">
+      <li data-action="settings">⚙️ Pengaturan…</li>
+      <li class="sep" role="separator"></li>
+      <li data-action="idle">Ganti Skin (Idle)</li>
+      <li data-action="typing">Ganti Skin (Typing)</li>
+      <li class="sep" role="separator"></li>
+      <li data-action="reset">Reset ke Default</li>
+      <li data-action="quit">Keluar</li>
+    </ul>
+
+    <script type="module" src="/src/menu.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,62 @@
+/* ------------------------------------------------------------------ *
+ * Styles for the standalone context-menu window. The window is
+ * transparent; only the panel below is visible. A fixed font/padding here
+ * means the menu stays one constant size no matter how the cat is resized.
+ * ------------------------------------------------------------------ */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  background: transparent !important;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+/* Pixel-styled menu panel (mirrors the look from src/style.css). The 6px
+ * inset leaves room for the drop shadow so it isn't clipped by the window. */
+.menu {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  min-width: 168px;
+  list-style: none;
+  background: #2b2b3a;
+  color: #f4f4f8;
+  border: 2px solid #6b6b85;
+  border-radius: 4px;
+  padding: 4px;
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 13px;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45);
+}
+
+.menu li {
+  padding: 6px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.menu li:hover {
+  background: #4a4a66;
+}
+
+.menu li.sep {
+  height: 2px;
+  margin: 4px 2px;
+  padding: 0;
+  background: #4a4a66;
+  cursor: default;
+}
+
+.menu li.sep:hover {
+  background: #4a4a66;
+}

@@ -1,0 +1,40 @@
+[package]
+name = "pixel-bongo-cat"
+version = "0.1.0"
+description = "A transparent, always-on-top pixel-art bongo cat that types along with global keyboard input."
+authors = ["keselyoleren"]
+edition = "2021"
+rust-version = "1.77"
+
+# The desktop binary calls into this library; the lib form is also what
+# mobile targets need, so we keep the standard Tauri crate-type list.
+[lib]
+name = "pixel_bongo_cat_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# `macos-private-api`  -> truly transparent window on macOS.
+# `protocol-asset`     -> lets the frontend load user-picked PNGs via convertFileSrc.
+tauri = { version = "2", features = ["macos-private-api", "protocol-asset"] }
+tauri-plugin-dialog = "2"
+# Polling-based global key-state reader. Replaces `rdev`, whose macOS event-tap
+# decodes every keystroke into Unicode via Carbon and segfaults while typing
+# (force-closing the app). `device_query` never decodes key names -> no crash.
+device_query = "4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+# Used by `tauri dev`/`tauri build` to toggle dev conveniences.
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+# Optimise for a small, light binary (helps the sub-50MB footprint goal).
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

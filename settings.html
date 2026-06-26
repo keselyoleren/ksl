@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pengaturan — Keselyoleren</title>
+    <link rel="stylesheet" href="/src/settings.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="page__head">
+        <h1>🐱 Pengaturan Kucing</h1>
+        <p>Pilih gaya kucing bawaan, atau unggah gambar kucingmu sendiri.</p>
+      </header>
+
+      <section class="presets">
+        <h2>Pilih Gaya</h2>
+        <div class="presets__grid" id="presets"></div>
+      </section>
+
+      <section class="cards">
+        <h2 class="cards__title">Atau unggah gambarmu sendiri</h2>
+        <!-- Idle skin -->
+        <article class="card" data-kind="idle">
+          <div class="card__preview" data-drop>
+            <img class="card__img" alt="Pratinjau idle" />
+            <span class="card__hint">Seret &amp; lepas gambar ke sini</span>
+          </div>
+          <div class="card__body">
+            <h2>Pose Diam (Idle)</h2>
+            <p class="card__name" data-name>Bawaan</p>
+            <div class="card__actions">
+              <button class="btn" data-pick>Pilih Gambar…</button>
+              <button class="btn btn--ghost" data-clear>Hapus</button>
+            </div>
+          </div>
+        </article>
+
+        <!-- Typing skin -->
+        <article class="card" data-kind="typing">
+          <div class="card__preview" data-drop>
+            <img class="card__img" alt="Pratinjau mengetik" />
+            <span class="card__hint">Seret &amp; lepas gambar ke sini</span>
+          </div>
+          <div class="card__body">
+            <h2>Pose Mengetik (Typing)</h2>
+            <p class="card__name" data-name>Bawaan</p>
+            <div class="card__actions">
+              <button class="btn" data-pick>Pilih Gambar…</button>
+              <button class="btn btn--ghost" data-clear>Hapus</button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section class="size">
+        <label for="size">Ukuran kucing</label>
+        <div class="size__row">
+          <input id="size" type="range" min="100" max="600" step="5" />
+          <output id="sizeValue">220 px</output>
+        </div>
+      </section>
+
+      <footer class="page__foot">
+        <button class="btn btn--danger" id="resetAll">Reset ke Bawaan</button>
+        <p class="note">
+          Format didukung: PNG, JPG, GIF, WEBP, BMP. Disarankan gambar persegi &amp;
+          berlatar transparan (PNG).
+        </p>
+      </footer>
+    </main>
+
+    <script type="module" src="/src/settings.ts"></script>
+  </body>
+</html>
