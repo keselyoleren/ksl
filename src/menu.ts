@@ -19,6 +19,7 @@ import { emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
+import { resolvePetName, fillPetName } from "./petName";
 
 const win = getCurrentWindow();
 const panel = document.getElementById("menu") as HTMLDivElement;
@@ -69,9 +70,19 @@ async function refreshState(): Promise<void> {
   const clock = fmtClock(remaining);
   const isFocus = phase === "focus";
 
+  // The pet's name (custom or global default) personalizes the menu.
+  let name = resolvePetName(null);
+  try {
+    const cfg = await invoke<{ name?: string | null }>("get_config");
+    name = resolvePetName(cfg.name);
+  } catch {
+    /* fall back to the default name */
+  }
+  fillPetName(name);
+
   // Status header: state colour (data-state) + a friendly line.
   let state = "idle";
-  let text = "Lagi santai 🐾";
+  let text = `${name} lagi santai 🐾`;
   if (active && snap.paused) {
     state = "paused";
     text = `${isFocus ? "Fokus" : "Istirahat"} dijeda · ${clock}`;

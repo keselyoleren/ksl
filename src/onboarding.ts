@@ -10,6 +10,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { loadPetName, fillPetName } from "./petName";
+
+// Refer to the pet by its name (custom or global default).
+void loadPetName().then(fillPetName);
 
 const win = getCurrentWindow();
 const openBtn = document.getElementById("open") as HTMLButtonElement;

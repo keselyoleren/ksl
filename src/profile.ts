@@ -9,13 +9,14 @@
 import { type ProductivityState, formatDuration, todayStr } from "./productivity";
 import { type AiConfig } from "./ai";
 import { levelProgress } from "./progress";
+import { resolvePetName } from "./petName";
 
 /** Cap on stored facts so the profile (and prompt) stays bounded. */
 export const MAX_FACTS = 30;
 
 /** Built-in persona used when the user hasn't written their own. */
 const DEFAULT_PERSONA =
-  "Kamu adalah Keselyoleren, kucing peliharaan digital yang menemani pengguna bekerja. " +
+  "Kamu adalah peliharaan digital yang menemani pengguna bekerja. " +
   "Kepribadianmu hangat, suportif, sedikit jenaka, dan ringkas. Kamu peduli pada " +
   "produktivitas dan kesehatan pengguna (fokus, istirahat, streak). Jawab dalam Bahasa " +
   "Indonesia yang santai. Jangan bertele-tele.";
@@ -40,15 +41,19 @@ export function hourLabel(hour: number): string {
  * Compile the system prompt: persona + a compact, human-readable summary of
  * everything the cat knows, so replies are personalized to this user.
  */
-export function buildSystemPrompt(ai: AiConfig, state: ProductivityState): string {
-  const persona = ai.persona.trim() || DEFAULT_PERSONA;
+export function buildSystemPrompt(ai: AiConfig, state: ProductivityState, petName?: string): string {
+  const base = ai.persona.trim() || DEFAULT_PERSONA;
+  // Always give the pet its name (custom, or the global default) so it
+  // introduces itself accordingly.
+  const name = resolvePetName(petName);
+  const persona = `Namamu adalah ${name}. ${base}`;
   const { stats, todos, profile } = state;
 
   const lines: string[] = [persona, "", "Konteks tentang pengguna (jangan dibacakan ulang mentah-mentah):"];
 
   const isToday = stats.day === todayStr();
   lines.push(`- Streak fokus: ${stats.streak_days} hari.`);
-  lines.push(`- Level kucing: ${levelProgress(stats.xp).level}.`);
+  lines.push(`- Level ${name}: ${levelProgress(stats.xp).level}.`);
   if (isToday) {
     lines.push(
       `- Hari ini: fokus ${formatDuration(stats.focus_seconds_today)}, ${stats.sessions_today} sesi.`,

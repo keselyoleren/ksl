@@ -26,6 +26,10 @@ use tauri_plugin_autostart::MacosLauncher;
 const MIN_SIZE: f64 = 100.0;
 const MAX_SIZE: f64 = 600.0;
 
+/// Global fallback pet name when the user hasn't set a custom one. Mirrors
+/// `DEFAULT_PET_NAME` in `src/petName.ts`.
+const DEFAULT_PET_NAME: &str = "Mochi";
+
 /// Hold-delay so fast typists don't make the paws flicker (spec: 100–150ms).
 const RELEASE_DEBOUNCE: Duration = Duration::from_millis(120);
 
@@ -48,6 +52,10 @@ struct PetConfig {
     /// ignores those unknown fields.)
     #[serde(default)]
     preset: Option<String>,
+    /// User-chosen pet name (used in greetings, the menu/tray, and the AI
+    /// persona). `None`/empty falls back to the generic "Keselyoleren".
+    #[serde(default)]
+    name: Option<String>,
     /// Last widget edge length (logical px) so size persists across runs.
     scale: Option<f64>,
     /// Last window top-left in *physical* px so the cat reappears where the user
@@ -525,7 +533,20 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let stop_i = MenuItem::with_id(app, "tray_stop", "⏹ Stop Fokus", true, None::<&str>)?;
     let summary_i =
         MenuItem::with_id(app, "tray_summary", "📊 Ringkasan hari ini", true, None::<&str>)?;
-    let chat_i = MenuItem::with_id(app, "tray_chat", "💬 Ngobrol sama kucing", true, None::<&str>)?;
+    // The pet's name (custom, or the global default) is used in the tray label
+    // and tooltip so it's referred to by name everywhere.
+    let name = read_pet_config(app)
+        .name
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_PET_NAME.to_string());
+    let chat_i = MenuItem::with_id(
+        app,
+        "tray_chat",
+        &format!("💬 Ngobrol sama {name}"),
+        true,
+        None::<&str>,
+    )?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let settings_i = MenuItem::with_id(app, "tray_settings", "⚙️ Pengaturan…", true, None::<&str>)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
@@ -536,7 +557,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
 
     let mut builder = TrayIconBuilder::new()
-        .tooltip("Keselyoleren")
+        .tooltip(&name)
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "tray_focus" => {

@@ -11,6 +11,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { catStyleById, CAT_STYLES, isStyleUnlocked } from "./catStyles";
+import { resolvePetName, fillPetName } from "./petName";
 import { levelProgress } from "./progress";
 import {
   type ProductivityState,
@@ -29,13 +30,15 @@ import { topHours, hourLabel } from "./profile";
 /** Mirrors the Rust `PetConfig` struct. */
 interface PetConfig {
   preset: string | null;
+  /** User-chosen pet name (greetings/menu/tray/AI persona); empty = generic. */
+  name: string | null;
   scale: number | null;
   /** Last window top-left (physical px); preserved here, edited only by the widget. */
   pos_x: number | null;
   pos_y: number | null;
 }
 
-let config: PetConfig = { preset: null, scale: null, pos_x: null, pos_y: null };
+let config: PetConfig = { preset: null, name: null, scale: null, pos_x: null, pos_y: null };
 
 // ------------------------------------------------------------------ //
 // DOM helpers
@@ -44,6 +47,7 @@ let config: PetConfig = { preset: null, scale: null, pos_x: null, pos_y: null };
 const sizeInput = document.getElementById("size") as HTMLInputElement;
 const sizeValue = document.getElementById("sizeValue") as HTMLOutputElement;
 const presetsGrid = document.getElementById("presets") as HTMLDivElement;
+const petNameInput = document.getElementById("petName") as HTMLInputElement;
 
 /** Build the style swatch buttons once. */
 function buildPresets(): void {
@@ -71,6 +75,15 @@ function render(): void {
   const scale = config.scale && config.scale > 0 ? Math.round(config.scale) : 220;
   sizeInput.value = String(scale);
   sizeValue.textContent = `${scale} px`;
+  petNameInput.value = config.name ?? "";
+  applyPetName();
+}
+
+/** Reflect the pet's name (custom or default) across the settings UI. */
+function applyPetName(): void {
+  const name = resolvePetName(config.name);
+  fillPetName(name);
+  aiPersona.placeholder = `Biarkan kosong untuk persona bawaan (${name}).`;
 }
 
 // ------------------------------------------------------------------ //
@@ -142,8 +155,18 @@ sizeInput.addEventListener("input", () => {
   sizeTimer = window.setTimeout(() => void persist(), 120);
 });
 
+// Pet name — debounced so typing stays smooth; empty trims to null.
+let nameTimer: number | undefined;
+petNameInput.addEventListener("input", () => {
+  config.name = petNameInput.value.trim() || null;
+  applyPetName(); // update headings/placeholder live as they type
+  if (nameTimer) clearTimeout(nameTimer);
+  nameTimer = window.setTimeout(() => void persist(), 300);
+});
+
 document.getElementById("resetAll")!.addEventListener("click", async () => {
   config.preset = null; // back to the default cat (Mochi)
+  config.name = null; // clear the custom name
   config.scale = 220; // standard size
   config.pos_x = null; // recenter the cat on next launch
   config.pos_y = null;

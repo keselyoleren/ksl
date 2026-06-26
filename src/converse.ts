@@ -8,6 +8,7 @@
  */
 
 import { emit } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
 import { type ChatMessage, loadAiConfig, chatComplete } from "./ai";
 import { loadProductivity, saveProductivity } from "./productivity";
 import { buildSystemPrompt, extractMemory, mergeFacts } from "./profile";
@@ -27,7 +28,15 @@ export async function askCat(userText: string, priorHistory: ChatMessage[] = [])
   }
 
   const state = await loadProductivity();
-  const system: ChatMessage = { role: "system", content: buildSystemPrompt(ai, state) };
+  // The pet's name lives in PetConfig (config.json), separate from state.
+  let petName: string | undefined;
+  try {
+    const cfg = await invoke<{ name?: string | null }>("get_config");
+    petName = cfg.name?.trim() || undefined;
+  } catch {
+    /* name is optional — fall back to the generic persona */
+  }
+  const system: ChatMessage = { role: "system", content: buildSystemPrompt(ai, state, petName) };
   const payload: ChatMessage[] = [
     system,
     ...priorHistory.slice(-HISTORY_LIMIT),

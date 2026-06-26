@@ -10,8 +10,8 @@
     <main class="page">
       <header class="page__head">
         <div class="page__title">
-          <h1>🐱 Pengaturan Kucing</h1>
-          <p>Atur tampilan, fokus, dan kepribadian kucingmu.</p>
+          <h1>🐱 Pengaturan <span class="petname"></span></h1>
+          <p>Atur tampilan, fokus, dan kepribadian <span class="petname"></span>.</p>
         </div>
         <!-- Tab navigation. Buttons map to .panel via data-tab; wired in
              settings.ts (wireTabs). Keeps a small window from becoming one long
@@ -30,7 +30,15 @@
         <!-- ============================ TAMPILAN ============================ -->
         <div class="panel is-active" id="panel-look" data-panel="look" role="tabpanel">
           <section class="prod">
-            <h2>🎨 Gaya Kucing</h2>
+            <h2>🐾 Nama</h2>
+            <label class="field">Nama peliharaan
+              <input type="text" id="petName" maxlength="24" placeholder="mis. Mochi" autocomplete="off" />
+            </label>
+            <p class="note">Beri nama peliharaanmu — ia akan menyapamu dengan nama itu.</p>
+          </section>
+
+          <section class="prod">
+            <h2>🎨 Gaya <span class="petname"></span></h2>
             <p class="note">Klik untuk mengganti skin. Yang terkunci membuka saat level naik.</p>
             <div class="presets__grid" id="presets"></div>
           </section>
@@ -41,7 +49,7 @@
               <input id="size" type="range" min="100" max="600" step="5" />
               <output id="sizeValue">220 px</output>
             </div>
-            <p class="note">Tip: kamu juga bisa scroll di atas kucing untuk mengubah ukuran, dan menyeretnya ke mana saja.</p>
+            <p class="note">Tip: kamu juga bisa scroll di atas <span class="petname"></span> untuk mengubah ukuran, dan menyeretnya ke mana saja.</p>
           </section>
         </div>
 
@@ -145,7 +153,7 @@
                 </div>
               </label>
               <label>Persona (opsional)
-                <textarea id="aiPersona" rows="2" placeholder="Biarkan kosong untuk persona bawaan kucing."></textarea>
+                <textarea id="aiPersona" rows="2" placeholder="Biarkan kosong untuk persona bawaan."></textarea>
               </label>
               <div class="ai__test">
                 <button class="btn" type="button" id="aiTest">Tes koneksi</button>
@@ -155,7 +163,7 @@
           </section>
 
           <section class="prod">
-            <h2>💡 Yang Kucing Ketahui Tentangmu</h2>
+            <h2>💡 Yang <span class="petname"></span> Ketahui Tentangmu</h2>
             <p class="note" id="profileHours">Belum cukup data jam produktif.</p>
             <ul class="todo__list" id="factsList"></ul>
           </section>
@@ -164,7 +172,7 @@
         <!-- =========================== PROGRES =========================== -->
         <div class="panel" id="panel-progress" data-panel="progress" role="tabpanel" hidden>
           <section class="prod prod--level">
-            <h2>⭐ Level Kucing</h2>
+            <h2>⭐ Level <span class="petname"></span></h2>
             <div class="level__row">
               <span class="level__badge" id="levelBadge">Lv 1</span>
               <div class="level__bar"><div class="level__fill" id="levelFill"></div></div>
@@ -183,7 +191,7 @@
           </section>
 
           <section class="prod">
-            <h2>✅ Tugas Kucing</h2>
+            <h2>✅ Tugas <span class="petname"></span></h2>
             <form class="todo__add" id="todoForm">
               <input type="text" id="todoInput" placeholder="Tambah tugas…" maxlength="120" autocomplete="off" />
               <button class="btn" type="submit">Tambah</button>
@@ -208,7 +216,7 @@
           <section class="prod prod--danger">
             <h2>♻️ Reset</h2>
             <p class="note">
-              Mengembalikan gaya kucing ke bawaan (Mochi), ukuran ke standar, dan posisi ke tengah layar.
+              Mengembalikan gaya <span class="petname"></span> ke bawaan (Mochi), ukuran ke standar, dan posisi ke tengah layar.
             </p>
             <button class="btn btn--danger" id="resetAll">Reset ke Bawaan</button>
           </section>

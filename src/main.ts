@@ -67,10 +67,17 @@ async function registerHotkeys(): Promise<void> {
 /** Mirrors the Rust `PetConfig` struct (serde => snake_case keys). */
 interface PetConfig {
   preset: string | null;
+  /** User-chosen pet name (greetings/menu/tray/AI persona); empty = generic. */
+  name: string | null;
   scale: number | null;
   /** Last window top-left (physical px) so the cat reappears where it was left. */
   pos_x: number | null;
   pos_y: number | null;
+}
+
+/** The pet's display name, or `undefined` when unset (trimmed). */
+function petName(): string | undefined {
+  return config.name?.trim() || undefined;
 }
 
 /** Mirrors the Rust `SessionSnapshot` struct (serde => snake_case keys). */
@@ -96,7 +103,7 @@ const appWindow = getCurrentWindow();
 // before the saved config loads.
 const defaults = catStyleById(null).skins();
 
-let config: PetConfig = { preset: null, scale: null, pos_x: null, pos_y: null };
+let config: PetConfig = { preset: null, name: null, scale: null, pos_x: null, pos_y: null };
 let idleSrc = defaults.idle;
 let typingFrames: string[] = defaults.typing;
 let typingIndex = 0;
@@ -425,7 +432,7 @@ function smartTick(): void {
   ) {
     stats.last_summary_day = today;
     flush();
-    const body = dialog.dailySummary(stats);
+    const body = dialog.dailySummary(stats, petName());
     say(body);
     void notify("Ringkasan hari ini", body);
     return;
@@ -567,7 +574,7 @@ async function handleMenuAction(action: string): Promise<void> {
       // midnight with no activity), the figures are last known — show a fresh
       // "no sessions yet" line instead.
       const { stats } = getState();
-      say(stats.day === todayStr() ? dialog.dailySummary(stats) : dialog.dailySummary({ ...stats, focus_seconds_today: 0, sessions_today: 0 }));
+      say(stats.day === todayStr() ? dialog.dailySummary(stats, petName()) : dialog.dailySummary({ ...stats, focus_seconds_today: 0, sessions_today: 0 }, petName()));
       break;
     }
     case "reset":
@@ -645,7 +652,7 @@ async function init(): Promise<void> {
   // while away), the cat mentions it right after the greeting.
   if (getState().settings.chatter) {
     window.setTimeout(() => {
-      say(dialog.greeting(getState().stats));
+      say(dialog.greeting(getState().stats, petName()));
       if (resume === "resumed") say("Lanjut fokus ya 🐾");
       else if (resume === "expired") say("Sesi fokus terakhir kelar pas aku tidur 😴");
     }, 1500);

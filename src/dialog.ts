@@ -46,12 +46,14 @@ const GREET: Record<PartOfDay, string[]> = {
 };
 
 /** Greeting shown once on launch; mentions the streak if one is running. */
-export function greeting(stats: ProductivityStats): string {
+export function greeting(stats: ProductivityStats, name?: string): string {
   const base = pick("greet", GREET[partOfDay()]);
+  const lead = name ? `${name} di sini! ` : "";
+  const head = `${lead}${base}`;
   if (stats.streak_days >= 2) {
-    return `${base} Streak ${stats.streak_days} hari — pertahankan! 🔥`;
+    return `${head} Streak ${stats.streak_days} hari — pertahankan! 🔥`;
   }
-  return base;
+  return head;
 }
 
 export function focusStart(): string {
@@ -140,13 +142,14 @@ export function levelUp(level: number, unlockedNames: string[]): string {
 }
 
 /** End-of-day recap from today's stats. */
-export function dailySummary(stats: ProductivityStats): string {
+export function dailySummary(stats: ProductivityStats, name?: string): string {
   const focus = formatDuration(stats.focus_seconds_today);
   const sessions = stats.sessions_today;
   const streak = stats.streak_days;
+  const tag = name ? `${name} · ` : "";
   if (sessions === 0) {
-    return "Belum ada sesi fokus hari ini. Mulai satu, yuk? 🐾";
+    return `${tag}Belum ada sesi fokus hari ini. Mulai satu, yuk? 🐾`;
   }
   const cheer = sessions >= 4 ? "🎉" : "🔥";
-  return `Hari ini: fokus ${focus} · ${sessions} sesi · streak ${streak} hari ${cheer}`;
+  return `${tag}Hari ini: fokus ${focus} · ${sessions} sesi · streak ${streak} hari ${cheer}`;
 }

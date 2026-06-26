@@ -69,6 +69,19 @@ export interface CatStyle {
   preview(): GeneratedSkins;
 }
 
+/**
+ * Pupil layout shared by every drawn (64-grid) cat: the pupil fills its socket
+ * and can travel up to one radius toward the cursor (round, no mask).
+ */
+const GENERATED_EYE_SPEC: EyeSpec = {
+  grid: FACE.size,
+  eyes: FACE.eyes.map((e) => ({ x: e.x, y: e.y })),
+  box: FACE.eyeRadius * 2 + 1,
+  pupil: FACE.eyeRadius * 2 + 1,
+  travel: FACE.eyeRadius,
+  round: true,
+};
+
 /** Wrap a generated palette preset as a CatStyle, unlocked at `unlockLevel`. */
 function generatedStyle(p: Preset, unlockLevel: number): CatStyle {
   return {
@@ -77,16 +90,7 @@ function generatedStyle(p: Preset, unlockLevel: number): CatStyle {
     unlockLevel,
     tracksEyes: true,
     eyeColor: p.palette.eye,
-    // Reproduce the original drawn-cat pupils: pupil fills its socket and
-    // can travel up to one radius toward the cursor (round, no mask).
-    eyeSpec: {
-      grid: FACE.size,
-      eyes: FACE.eyes.map((e) => ({ x: e.x, y: e.y })),
-      box: FACE.eyeRadius * 2 + 1,
-      pupil: FACE.eyeRadius * 2 + 1,
-      travel: FACE.eyeRadius,
-      round: true,
-    },
+    eyeSpec: GENERATED_EYE_SPEC,
     skins: () => generateSkins(p.palette, false),
     preview: () => generateSkins(p.palette, true),
   };

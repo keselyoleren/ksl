@@ -19,6 +19,7 @@ import { getCurrentWindow, Window, currentMonitor } from "@tauri-apps/api/window
 import { LogicalSize, PhysicalPosition } from "@tauri-apps/api/dpi";
 import { type AiConfig, type ChatMessage, loadAiConfig } from "./ai";
 import { askCat } from "./converse";
+import { loadPetName, fillPetName } from "./petName";
 
 const win = getCurrentWindow();
 const cc = document.getElementById("cc") as HTMLElement;
@@ -271,6 +272,10 @@ void listen("chat-opened", () => {
 
 async function init(): Promise<void> {
   aiConfig = await loadAiConfig();
+  // Refer to the pet by its name (custom or global default) in placeholders.
+  const name = await loadPetName();
+  fillPetName(name);
+  input.placeholder = `Tanya ${name}…`;
   await setMode(aiReady() ? "compact" : "expanded");
   applyEnabledState();
   updateSendState();

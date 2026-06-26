@@ -191,6 +191,22 @@ body {
   border-color: var(--accent);
 }
 
+/* Pet name field. */
+.field input[type="text"] {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 2px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+
+.field input[type="text"]:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 .prod__toggle {
   flex-direction: row;
   align-items: center;
