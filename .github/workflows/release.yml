@@ -78,11 +78,18 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the updater artifacts and generates `latest.json`. Add these as
+          # repo secrets (Settings > Secrets > Actions). The private key is the
+          # contents of ~/.tauri/keselyoleren.key; password is empty for this key.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          # Create / update a draft release when triggered by a tag.
+          # Publish (not draft) on a tag so the updater endpoint
+          # releases/latest/download/latest.json resolves — `latest` ignores
+          # drafts/prereleases.
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: "Keselyoleren ${{ github.ref_name }}"
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
 

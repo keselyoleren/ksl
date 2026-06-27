@@ -259,6 +259,42 @@ export function chimeDone(): void {
   ]);
 }
 
+/** Two quick soft "nom" blips when the cat is fed, then a happy little chirp. */
+export function nom(): void {
+  if (!ctx || !masterGain || !cfg.enabled) return;
+  ensureAudioReady();
+  const now = ctx.currentTime;
+  // Two muffled low blips = munching.
+  for (const at of [0, 0.16]) {
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.value = 180;
+    const g = ctx.createGain();
+    const t0 = now + at;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(0.22, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.12);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(t0);
+    osc.stop(t0 + 0.15);
+  }
+  // A satisfied rising chirp after the munch.
+  const chirp = ctx.createOscillator();
+  chirp.type = "triangle";
+  const cg = ctx.createGain();
+  const ct = now + 0.34;
+  chirp.frequency.setValueAtTime(440, ct);
+  chirp.frequency.exponentialRampToValueAtTime(880, ct + 0.18);
+  cg.gain.setValueAtTime(0, ct);
+  cg.gain.linearRampToValueAtTime(0.18, ct + 0.03);
+  cg.gain.exponentialRampToValueAtTime(0.001, ct + 0.25);
+  chirp.connect(cg);
+  cg.connect(masterGain);
+  chirp.start(ct);
+  chirp.stop(ct + 0.3);
+}
+
 /** A soft low tremolo "purr" when the cat is petted. */
 export function purr(): void {
   if (!ctx || !masterGain || !cfg.enabled) return;

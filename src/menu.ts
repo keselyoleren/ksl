@@ -59,6 +59,7 @@ const HOTKEY_KEYS: Record<string, string> = {
   chat: "C",
   settings: "G",
   pet: "E",
+  feed: "M",
 };
 /** Platform-styled hint label (⌘⌥X on macOS, Ctrl+Alt+X elsewhere). */
 function hintFor(key: string): string {

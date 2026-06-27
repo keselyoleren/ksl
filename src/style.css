@@ -162,6 +162,76 @@ body {
   filter: saturate(1.14) brightness(1.04);
 }
 
+/* ------------------------------------------------------------------ *
+ * FEED — a treat drops onto the cat, then two hearts float up. The
+ * #food layer is un-hidden by main.ts for the duration of the reaction
+ * (and the cat does the HAPPY hop at the same time).
+ * ------------------------------------------------------------------ */
+#food {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+#food[hidden] {
+  display: none;
+}
+#food span {
+  position: absolute;
+  left: 50%;
+  opacity: 0;
+}
+.food__treat {
+  top: 14%;
+  font-size: 22px;
+  transform: translateX(-50%);
+  animation: food-drop 1s ease-in forwards;
+}
+.food__heart {
+  top: 8%;
+  font-size: 16px;
+}
+.food__heart--1 {
+  animation: food-heart 1.3s ease-out 0.5s forwards;
+}
+.food__heart--2 {
+  font-size: 13px;
+  animation: food-heart 1.3s ease-out 0.75s forwards;
+}
+/* Treat falls toward the cat's mouth, then shrinks away (eaten). */
+@keyframes food-drop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -70%) scale(0.7) rotate(-12deg);
+  }
+  35% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1) rotate(6deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, 30%) scale(1) rotate(-4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 45%) scale(0.3) rotate(0deg);
+  }
+}
+/* Hearts drift up and apart as the cat enjoys the treat. */
+@keyframes food-heart {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(0.5);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-120%, -130%) scale(1.1);
+  }
+}
+
 #zzz {
   position: absolute;
   top: 8%;

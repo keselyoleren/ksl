@@ -655,6 +655,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let summary_i =
         MenuItem::with_id(app, "tray_summary", "📋 Ringkasan hari ini", true, None::<&str>)?;
     let stats_i = MenuItem::with_id(app, "tray_stats", "📊 Statistik", true, None::<&str>)?;
+    let feed_i = MenuItem::with_id(app, "tray_feed", "🐟 Kasih makan", true, None::<&str>)?;
     // The pet's name (custom, or the global default) is used in the tray label
     // and tooltip so it's referred to by name everywhere.
     let name = read_pet_config(app)
@@ -675,7 +676,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit_i = MenuItem::with_id(app, "tray_quit", "Keluar", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&focus_i, &stop_i, &summary_i, &stats_i, &chat_i, &sep1, &settings_i, &sep2, &quit_i],
+        &[&focus_i, &stop_i, &summary_i, &stats_i, &feed_i, &chat_i, &sep1, &settings_i, &sep2, &quit_i],
     )?;
 
     let mut builder = TrayIconBuilder::new()
@@ -693,6 +694,9 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "tray_stats" => {
                 let _ = open_stats(app.clone());
+            }
+            "tray_feed" => {
+                let _ = app.emit("menu-action", "feed");
             }
             "tray_chat" => {
                 let _ = open_chat(app.clone());
@@ -913,6 +917,8 @@ pub fn run() {
             None::<Vec<&str>>,
         ))
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             get_config,
             save_config,

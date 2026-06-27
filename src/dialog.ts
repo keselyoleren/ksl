@@ -205,6 +205,17 @@ export function petReaction(): string {
   ]);
 }
 
+/** Delighted reaction when the user feeds the cat. */
+export function feedReaction(): string {
+  return pick("feed", [
+    "Nyam nyam~ enak banget! 🐟",
+    "Makasih makanannya, aku bahagia 😻",
+    "Hap! Kenyang dan senang 💕",
+    "Ikan kesukaanku! Nyaa~ 😋",
+    "Prrr… kamu baik banget 🐾",
+  ]);
+}
+
 /** Celebrate a freshly-unlocked achievement (badge). */
 export function achievementUnlocked(name: string, icon: string): string {
   return pick("achieve", [

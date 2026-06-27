@@ -48,6 +48,7 @@ import { isQuietHours, proactiveBlocked } from "./quiet";
 import * as audio from "./audio";
 import * as dialog from "./dialog";
 import { register } from "@tauri-apps/plugin-global-shortcut";
+import { checkForUpdates } from "./updater";
 
 /**
  * Global hotkeys: one accelerator per action, registered from anywhere on the
@@ -63,6 +64,7 @@ const HOTKEYS: { key: string; action: string }[] = [
   { key: "C", action: "chat" }, //            Ngobrol
   { key: "G", action: "settings" }, //        Pengaturan
   { key: "E", action: "pet" }, //             Elus
+  { key: "M", action: "feed" }, //            Kasih makan
 ];
 
 async function registerHotkeys(): Promise<void> {
@@ -118,6 +120,7 @@ const stage = document.getElementById("stage") as HTMLDivElement;
 const cat = document.getElementById("cat") as HTMLDivElement;
 const zzz = document.getElementById("zzz") as HTMLDivElement;
 const sweat = document.getElementById("sweat") as HTMLDivElement;
+const food = document.getElementById("food") as HTMLDivElement;
 const timer = document.getElementById("timer") as HTMLDivElement;
 const timerText = document.getElementById("timerText") as HTMLSpanElement;
 const appWindow = getCurrentWindow();
@@ -366,6 +369,27 @@ function petTheCat(): void {
   registerActivity();
   audio.purr();
   if (getState().settings.chatter) say(dialog.petReaction());
+}
+
+let foodTimer: number | undefined;
+/**
+ * React to the user feeding the cat: a treat drops in, hearts float up, the
+ * cat does a happy hop + munch sound and says a delighted line. The #food
+ * overlay's CSS animations run for ~1.3s, so we re-arm them by toggling the
+ * `hidden` attribute (with a reflow) in case feed is triggered again quickly.
+ */
+function feedTheCat(): void {
+  // Restart the food animation cleanly even on a rapid second feed.
+  food.hidden = true;
+  void food.offsetWidth; // force reflow so re-adding the element replays the CSS
+  food.hidden = false;
+  if (foodTimer) clearTimeout(foodTimer);
+  foodTimer = window.setTimeout(() => (food.hidden = true), 1400);
+
+  celebrate();
+  registerActivity();
+  audio.nom();
+  if (getState().settings.chatter) say(dialog.feedReaction());
 }
 
 /** Reflect the running streak as a lasting "cheerful" vibe on the cat. */
@@ -749,6 +773,9 @@ async function handleMenuAction(action: string): Promise<void> {
     case "pet":
       petTheCat();
       break;
+    case "feed":
+      feedTheCat();
+      break;
     case "summary": {
       // On-demand recap. If the in-memory day is stale (app left open past
       // midnight with no activity), the figures are last known — show a fresh
@@ -856,6 +883,10 @@ async function init(): Promise<void> {
   await listen("accessibility-granted", () => {
     if (getState().settings.chatter) say("Yey, sekarang aku bisa lihat ketikanmu! 🐾");
   });
+
+  // Self-update check, a few seconds after launch so it never competes with
+  // first paint / the greeting. No-op in dev and on macOS (see updater.ts).
+  window.setTimeout(() => void checkForUpdates(), 5000);
   await listen("productivity-updated", async () => {
     try {
       setState(await loadProductivity());
