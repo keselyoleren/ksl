@@ -77,7 +77,12 @@ jobs:
       - name: Build the app
         uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The default GITHUB_TOKEN on this repo is denied release *creation*
+          # ("Resource not accessible by integration") even with contents:write,
+          # so use a PAT secret (Contents: read/write) for tagged releases and
+          # fall back to GITHUB_TOKEN for non-tag dispatch runs (no release).
+          # Add RELEASE_TOKEN under Settings > Secrets and variables > Actions.
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           # Signs the updater artifacts and generates `latest.json`. Add these as
           # repo secrets (Settings > Secrets > Actions). The private key is the
           # contents of ~/.tauri/keselyoleren.key; password is empty for this key.
