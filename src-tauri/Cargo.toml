@@ -1,6 +1,6 @@
 [package]
 name = "pixel-bongo-cat"
-version = "0.1.0"
+version = "0.1.2"
 description = "A transparent, always-on-top pixel-art bongo cat that types along with global keyboard input."
 authors = ["keselyoleren"]
 edition = "2021"

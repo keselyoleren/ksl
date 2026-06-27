@@ -1,7 +1,7 @@
 {
   "name": "pixel-bongo-cat",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.2",
   "type": "module",
   "description": "A transparent, always-on-top pixel-art bongo cat that types along with your global keyboard input.",
   "scripts": {

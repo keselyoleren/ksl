@@ -2723,7 +2723,7 @@ dependencies = [
 
 [[package]]
 name = "pixel-bongo-cat"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "device_query",
  "serde",
