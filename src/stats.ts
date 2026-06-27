@@ -9,8 +9,11 @@
  * signal which bumps the session count and recomputes the streak.
  */
 
+import { emit } from "@tauri-apps/api/event";
 import {
   type ProductivityState,
+  type DayStat,
+  HISTORY_DAYS,
   defaultState,
   loadProductivity,
   saveProductivity,
@@ -18,6 +21,7 @@ import {
   yesterdayOf,
 } from "./productivity";
 import { levelForXp } from "./progress";
+import { resetRecurring } from "./todos";
 
 let state: ProductivityState = defaultState();
 let saveTimer: number | undefined;
@@ -46,20 +50,45 @@ function persist(): void {
   saveTimer = window.setTimeout(() => void saveProductivity(state), 800);
 }
 
-/** Persist immediately (use on important transitions like session complete). */
+/**
+ * Persist immediately (use on important transitions like session complete) and
+ * broadcast so other windows (Statistik dashboard, Settings) refresh live. The
+ * widget owns the live state, so this only fires on meaningful changes — never
+ * from the per-second focus persist — keeping the reload churn low.
+ */
 export function flush(): void {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = undefined;
   void saveProductivity(state);
+  void emit("productivity-updated");
 }
 
-/** If the stored day is stale, reset the per-day counters to today. */
+/** Upsert a finished day's totals into the rolling history (deduped by date, capped). */
+function recordDay(day: DayStat): void {
+  if (!day.focus_seconds && !day.sessions && !day.completed_todos) return; // skip empty days
+  const i = state.history.findIndex((d) => d.date === day.date);
+  if (i >= 0) state.history[i] = day;
+  else state.history.push(day);
+  state.history = state.history.slice(-HISTORY_DAYS);
+}
+
+/** If the stored day is stale, archive it into history then reset the counters. */
 function rollDayIfNeeded(): void {
   const today = todayStr();
   if (state.stats.day !== today) {
+    // Bank the finishing day before its counters are cleared.
+    recordDay({
+      date: state.stats.day,
+      focus_seconds: state.stats.focus_seconds_today,
+      sessions: state.stats.sessions_today,
+      completed_todos: state.stats.completed_today,
+    });
     state.stats.day = today;
     state.stats.focus_seconds_today = 0;
     state.stats.sessions_today = 0;
+    state.stats.completed_today = 0;
+    // Recurring to-dos start fresh for the new day/week.
+    resetRecurring(state.todos);
     // Streak is left intact here; it's reconciled when the next session
     // completes (a gap day will reset it then).
   }
@@ -95,6 +124,7 @@ export function recordSessionComplete(): SessionResult {
   rollDayIfNeeded();
   const today = state.stats.day;
   state.stats.sessions_today += 1;
+  state.stats.sessions_total += 1;
 
   const last = state.stats.last_active_day;
   if (last === today) {
@@ -115,4 +145,15 @@ export function recordSessionComplete(): SessionResult {
 
   flush();
   return { streak: state.stats.streak_days, xpGained, level, leveledUp: level > prevLevel };
+}
+
+/**
+ * Accrue focus time against the active to-do (called each focusing tick when a
+ * task is selected). No-ops if the id no longer exists (e.g. deleted mid-focus).
+ */
+export function addTaskFocusSeconds(id: string, seconds: number): void {
+  const todo = state.todos.find((t) => t.id === id);
+  if (!todo) return;
+  todo.focus_seconds = (todo.focus_seconds || 0) + seconds;
+  persist();
 }

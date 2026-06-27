@@ -168,6 +168,21 @@ body {
   cursor: default;
 }
 
+/* --- Task picker --- */
+.menu__label {
+  padding: 6px 10px 2px;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.menu__list li.task-item .menu__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+}
+
 /* --- Separator --- */
 .menu__list li.sep {
   height: 2px;

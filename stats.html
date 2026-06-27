@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Statistik — Keselyoleren</title>
+    <link rel="stylesheet" href="/src/statsview.css" />
+  </head>
+  <body>
+    <main class="page">
+      <h1>📊 Statistik</h1>
+
+      <!-- Lifetime totals + level -->
+      <section class="card">
+        <div class="totals" id="totals"></div>
+        <div class="levelbar">
+          <div class="levelbar__head">
+            <span id="levelLabel">Level 1</span>
+            <span class="muted" id="xpLabel"></span>
+          </div>
+          <div class="bar"><div class="bar__fill" id="xpFill"></div></div>
+        </div>
+      </section>
+
+      <!-- Focus per day, last 7 / 30 days -->
+      <section class="card">
+        <div class="card__head">
+          <h2>Fokus per hari</h2>
+          <div class="seg" id="rangeSeg">
+            <button data-range="7" class="is-active">7 hari</button>
+            <button data-range="30">30 hari</button>
+          </div>
+        </div>
+        <canvas id="barChart" height="160"></canvas>
+        <p class="muted small" id="barEmpty" hidden>Belum ada data fokus. Mulai sesi fokus dulu ya 🐾</p>
+      </section>
+
+      <!-- GitHub-style activity calendar -->
+      <section class="card">
+        <h2>Aktivitas (12 minggu terakhir)</h2>
+        <div class="cal" id="cal"></div>
+        <div class="cal__legend">
+          <span class="muted small">Sedikit</span>
+          <span class="cal__cell" data-level="0"></span>
+          <span class="cal__cell" data-level="1"></span>
+          <span class="cal__cell" data-level="2"></span>
+          <span class="cal__cell" data-level="3"></span>
+          <span class="cal__cell" data-level="4"></span>
+          <span class="muted small">Banyak</span>
+        </div>
+      </section>
+
+      <!-- Productive-hours heatmap -->
+      <section class="card">
+        <h2>Jam produktif</h2>
+        <div class="hours" id="hours"></div>
+        <p class="muted small" id="hoursTop"></p>
+      </section>
+    </main>
+    <script type="module" src="/src/statsview.ts"></script>
+  </body>
+</html>

@@ -65,6 +65,24 @@ export function focusStart(): string {
   ]);
 }
 
+/** Focus-start line that names the chosen task. */
+export function focusStartTask(task: string): string {
+  return pick("focusStartTask", [
+    `Ayo garap "${task}"! Fokus ya 🍅`,
+    `Mode fokus untuk "${task}" — aku temani 🐾`,
+    `Gas kerjakan "${task}", kamu pasti bisa 💪`,
+  ]);
+}
+
+/** Session-done line mentioning the task that was being worked on. */
+export function taskFocusDone(task: string): string {
+  return pick("taskFocusDone", [
+    `Satu sesi untuk "${task}" beres — kerja bagus! 🎉`,
+    `Mantap, "${task}" maju terus. Istirahat dulu 🐾`,
+    `"${task}" makin dekat selesai! Rehat sebentar 😌`,
+  ]);
+}
+
 export function sessionDone(long: boolean): string {
   return long
     ? pick("doneLong", [
@@ -83,6 +101,42 @@ export function breakResume(): string {
     "Istirahat selesai — fokus lagi! 🍅",
     "Sudah segar? Ayo lanjut 💪",
     "Balik ke mode fokus, semangat! 🐾",
+  ]);
+}
+
+/** Said once when a focus session starts while Focus Mode is on. */
+export function focusModeOn(): string {
+  return pick("focusModeOn", [
+    "Mode fokus aktif — aku jagain, jangan kabur ya 🐾",
+    "Sssh… mode fokus nyala. Aku diam dulu, kamu gas 💪",
+    "Mode fokus ON. Notif kumatikan, ayo konsentrasi 🍅",
+  ]);
+}
+
+/** Celebrate hitting the daily focus-session target. */
+export function goalReached(target: number): string {
+  return pick("goalReached", [
+    `🎯 Target ${target} sesi hari ini tercapai! Hebat banget 🎉`,
+    `Yes! ${target} sesi beres — target harian aman 🔥`,
+    `Target harian ${target} sesi tuntas! Bangga deh sama kamu 💪`,
+  ]);
+}
+
+/** Said when a focus session auto-pauses because the user went away. */
+export function afkPause(): string {
+  return pick("afkPause", [
+    "Kamu lagi pergi ya? Sesi kujeda dulu biar nggak boros ⏸️",
+    "Hmm, sepi… aku jeda sesinya supaya statistikmu tetap jujur 🐾",
+    "Nggak ada gerakan — fokus kupause dulu. Balik lagi ya 😴",
+  ]);
+}
+
+/** Said when activity returns and the auto-paused session resumes. */
+export function afkResume(): string {
+  return pick("afkResume", [
+    "Selamat datang kembali! Lanjut fokus ya 🍅",
+    "Kamu balik! Sesi kulanjutkan lagi 💪",
+    "Yey, ada kamu lagi — gas fokus! 🐾",
   ]);
 }
 
@@ -141,8 +195,30 @@ export function levelUp(level: number, unlockedNames: string[]): string {
   ]);
 }
 
-/** End-of-day recap from today's stats. */
-export function dailySummary(stats: ProductivityStats, name?: string): string {
+/** Happy reaction when the user pets the cat. */
+export function petReaction(): string {
+  return pick("pet", [
+    "Nyaa~ enak dielus 😻",
+    "Prrr… terima kasih 🐾",
+    "Hehe, geli! Lagi dong 😸",
+    "Aku sayang kamu juga 💕",
+  ]);
+}
+
+/** Celebrate a freshly-unlocked achievement (badge). */
+export function achievementUnlocked(name: string, icon: string): string {
+  return pick("achieve", [
+    `${icon} Lencana baru: "${name}"! Keren banget 🎉`,
+    `${icon} Kamu dapat lencana "${name}"! Bangga deh 💪`,
+    `${icon} Pencapaian terbuka: "${name}"! Lanjutkan 🔥`,
+  ]);
+}
+
+/**
+ * End-of-day recap from today's stats. When a daily session `goal` (>0) is set,
+ * appends progress toward it (how many sessions left, or a "tercapai" cheer).
+ */
+export function dailySummary(stats: ProductivityStats, name?: string, goal = 0): string {
   const focus = formatDuration(stats.focus_seconds_today);
   const sessions = stats.sessions_today;
   const streak = stats.streak_days;
@@ -151,5 +227,10 @@ export function dailySummary(stats: ProductivityStats, name?: string): string {
     return `${tag}Belum ada sesi fokus hari ini. Mulai satu, yuk? 🐾`;
   }
   const cheer = sessions >= 4 ? "🎉" : "🔥";
-  return `${tag}Hari ini: fokus ${focus} · ${sessions} sesi · streak ${streak} hari ${cheer}`;
+  let goalTail = "";
+  if (goal > 0) {
+    const left = goal - sessions;
+    goalTail = left > 0 ? ` · kurang ${left} sesi lagi buat target 💪` : " · target tercapai 🎯";
+  }
+  return `${tag}Hari ini: fokus ${focus} · ${sessions} sesi · streak ${streak} hari ${cheer}${goalTail}`;
 }

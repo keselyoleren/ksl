@@ -36,12 +36,42 @@ interface RustSession {
   paused: boolean;
   paused_remaining_ms: number;
   completed: number;
+  active_task_id: string;
 }
 
+interface RustTodo {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+const taskLabel = document.getElementById("taskLabel") as HTMLLIElement;
+/** Cap on tasks listed in the menu so it stays compact. */
+const MAX_TASKS = 6;
+
 const isMac = navigator.platform.toUpperCase().includes("MAC");
-/** Platform-styled hotkey hints (matches `registerHotkeys` in main.ts). */
-const HINT_FOCUS = isMac ? "⌘⌥F" : "Ctrl+Alt+F";
-const HINT_STOP = isMac ? "⌘⌥S" : "Ctrl+Alt+S";
+/** action -> single hotkey letter; mirrors `HOTKEYS` in main.ts. */
+const HOTKEY_KEYS: Record<string, string> = {
+  "pomodoro-toggle": "F",
+  "pomodoro-stop": "S",
+  summary: "R",
+  stats: "D",
+  chat: "C",
+  settings: "G",
+  pet: "E",
+};
+/** Platform-styled hint label (⌘⌥X on macOS, Ctrl+Alt+X elsewhere). */
+function hintFor(key: string): string {
+  return isMac ? `⌘⌥${key}` : `Ctrl+Alt+${key}`;
+}
+/** Fill the hotkey hint on every static menu item that has one. */
+function applyHints(): void {
+  list.querySelectorAll<HTMLLIElement>("li[data-action]").forEach((li) => {
+    const span = li.querySelector<HTMLElement>(".menu__hint");
+    const key = HOTKEY_KEYS[li.dataset.action ?? ""];
+    if (span && key) span.textContent = hintFor(key);
+  });
+}
 
 function dismiss(): void {
   void win.hide();
@@ -55,13 +85,53 @@ function fmtClock(ms: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+/**
+ * Rebuild the per-task focus picker under the static items. Each open to-do
+ * becomes a selectable `<li>` emitting `set-active-task:<id>`; a "lepas" item
+ * appears when a task is active. Injected as siblings after `#taskLabel` so the
+ * existing arrow-key navigation (which scans `li[data-action]`) includes them.
+ */
+function renderTaskPicker(todos: RustTodo[], activeId: string): void {
+  list.querySelectorAll(".task-item").forEach((el) => el.remove());
+  const open = todos.filter((t) => !t.done).slice(0, MAX_TASKS);
+  taskLabel.hidden = open.length === 0 && !activeId;
+
+  let anchor: HTMLElement = taskLabel;
+  const addItem = (action: string, icon: string, text: string): void => {
+    const li = document.createElement("li");
+    li.className = "task-item";
+    li.dataset.action = action;
+    const i = document.createElement("span");
+    i.className = "menu__icon";
+    i.textContent = icon;
+    const t = document.createElement("span");
+    t.className = "menu__text";
+    t.textContent = text;
+    li.append(i, t);
+    anchor.insertAdjacentElement("afterend", li);
+    anchor = li;
+  };
+
+  for (const todo of open) {
+    addItem(`set-active-task:${todo.id}`, todo.id === activeId ? "🎯" : "○", todo.text);
+  }
+  if (activeId) addItem("clear-active-task", "✕", "Lepas tugas fokus");
+}
+
 /** Paint the status header + focus label from the live session snapshot. */
 async function refreshState(): Promise<void> {
   let snap: RustSession;
   try {
     snap = await invoke<RustSession>("get_session");
   } catch {
-    snap = { phase: "idle", deadline_ms: 0, paused: false, paused_remaining_ms: 0, completed: 0 };
+    snap = {
+      phase: "idle",
+      deadline_ms: 0,
+      paused: false,
+      paused_remaining_ms: 0,
+      completed: 0,
+      active_task_id: "",
+    };
   }
 
   const phase = snap.phase || "idle";
@@ -96,6 +166,28 @@ async function refreshState(): Promise<void> {
   // Focus item flips meaning with state; Stop is meaningless when idle.
   focusLabel.textContent = !active ? "Mulai Fokus" : snap.paused ? "Lanjutkan Fokus" : "Jeda Fokus";
   stopItem.classList.toggle("is-disabled", !active);
+
+  // Per-task focus picker + daily-goal line, from the live productivity state.
+  let todos: RustTodo[] = [];
+  let goalLine = "";
+  try {
+    const prod = await invoke<{
+      todos?: RustTodo[];
+      stats?: { sessions_today?: number };
+      settings?: { daily_goal_sessions?: number };
+    }>("get_productivity");
+    todos = Array.isArray(prod.todos) ? prod.todos : [];
+    const goal = prod.settings?.daily_goal_sessions ?? 0;
+    if (goal > 0) goalLine = ` · 🏁 ${prod.stats?.sessions_today ?? 0}/${goal}`;
+  } catch {
+    /* no productivity state available */
+  }
+  renderTaskPicker(todos, snap.active_task_id || "");
+
+  // Surface the active task + goal progress in the header.
+  const activeTask = todos.find((t) => t.id === snap.active_task_id);
+  const taskLine = activeTask && active ? ` · 🎯 ${activeTask.text}` : "";
+  statusText.textContent = `${text}${taskLine}${goalLine}`;
 }
 
 /** Currently selectable items (skips separators + disabled). */
@@ -119,6 +211,7 @@ async function runAction(action: string): Promise<void> {
   // message, so the action would silently never reach the backend.
   try {
     if (action === "settings") await invoke("open_settings");
+    else if (action === "stats") await invoke("open_stats");
     else if (action === "chat") await invoke("open_chat");
     else await emit("menu-action", action);
   } catch (err) {
@@ -201,7 +294,6 @@ void win.onFocusChanged(({ payload: focused }) => {
 });
 
 // Fill the static hotkey hints once.
-(document.getElementById("hintFocus") as HTMLSpanElement).textContent = HINT_FOCUS;
-(document.getElementById("hintStop") as HTMLSpanElement).textContent = HINT_STOP;
+applyHints();
 
 void onShow();
