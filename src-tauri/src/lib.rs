@@ -631,6 +631,10 @@ fn open_context_menu(app: AppHandle) -> Result<(), String> {
 
     win.set_position(PhysicalPosition::new(cursor.x, cursor.y))
         .map_err(|e| e.to_string())?;
+    // Re-assert always-on-top each open: on Windows a transparent, never-focused
+    // window can otherwise come up behind the cat and look like "nothing opened".
+    let _ = win.set_always_on_top(true);
+    let _ = win.unminimize();
     win.show().map_err(|e| e.to_string())?;
     win.set_focus().map_err(|e| e.to_string())?;
     Ok(())

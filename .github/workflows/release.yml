@@ -98,6 +98,31 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
+      # Wrap the just-built .deb into a Flatpak bundle. Unlike the .deb/AppImage
+      # (Ubuntu 22.04 baseline → glibc 2.35 + host webkit), the Flatpak ships its
+      # own GNOME runtime, so it installs on ANY distro with Flatpak — including
+      # Ubuntu 20.04 and older, which can't run the other Linux artifacts.
+      - name: Build Flatpak bundle
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          # Hand the freshly built .deb to the manifest (it unpacks it into /app).
+          deb=$(ls src-tauri/target/release/bundle/deb/*.deb | head -n1)
+          cp "$deb" flatpak/keselyoleren.deb
+          flatpak-builder --user --install-deps-from=flathub --force-clean \
+            --disable-rofiles-fuse --repo=flatpak-repo flatpak-build \
+            flatpak/com.pixelbongo.cat.yml
+          flatpak build-bundle flatpak-repo Keselyoleren.flatpak com.pixelbongo.cat \
+            --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+
+      - name: Upload Flatpak to release
+        if: matrix.platform == 'ubuntu-22.04' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" Keselyoleren.flatpak --clobber
+
       # On manual runs (no tag) just upload the bundles as artifacts.
       - name: Upload artifacts
         if: github.ref_type != 'tag'
@@ -107,4 +132,5 @@ jobs:
           path: |
             src-tauri/target/release/bundle/**/*
             src-tauri/target/*/release/bundle/**/*
+            Keselyoleren.flatpak
           if-no-files-found: ignore

@@ -966,9 +966,28 @@ async function init(): Promise<void> {
 
   // Right-click opens the standalone, fixed-size menu window (menu.html);
   // it reports the chosen item back via the "menu-action" event below.
+  //
+  // Two triggers, debounced together: the standard `contextmenu` event AND a
+  // right-button `pointerup`. On Windows (WebView2) the `contextmenu` event is
+  // frequently swallowed by the OS drag handling over a `data-tauri-drag-region`
+  // element (the whole #stage), so right-click never reached the backend — the
+  // `pointerup` (button 2) path fires reliably there.
+  let lastMenuOpen = 0;
+  const openContextMenu = (): void => {
+    const now = Date.now();
+    if (now - lastMenuOpen < 250) return; // don't double-open from both triggers
+    lastMenuOpen = now;
+    invoke("open_context_menu").catch((err) => console.error("open_context_menu failed", err));
+  };
   window.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    invoke("open_context_menu").catch((err) => console.error("open_context_menu failed", err));
+    openContextMenu();
+  });
+  stage.addEventListener("pointerup", (e) => {
+    if (e.button === 2) {
+      e.preventDefault();
+      openContextMenu();
+    }
   });
   await listen<string>("menu-action", (e) => void handleMenuAction(e.payload));
 
