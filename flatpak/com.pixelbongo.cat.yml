@@ -19,7 +19,7 @@
 # Wayland). Hence both --socket=x11 and --socket=wayland are granted.
 app-id: com.pixelbongo.cat
 runtime: org.gnome.Platform
-runtime-version: "47"
+runtime-version: "48"
 sdk: org.gnome.Sdk
 command: pixel-bongo-cat
 
@@ -30,9 +30,10 @@ finish-args:
   - --socket=x11
   - --socket=wayland
   - --socket=fallback-x11
+  # GPU. (device_query reads global key/cursor state via X11, not /dev/input,
+  # so the x11 socket above is what actually drives the cat — no input device
+  # grant needed; Flatpak only accepts dri/all/kvm/shm here anyway.)
   - --device=dri
-  # /dev/input access, in case device_query falls back to evdev.
-  - --device=input
   # The cat plays sounds.
   - --socket=pulseaudio
   # Opt-in AI assistant: cloud APIs (https) + local Ollama/LM Studio (localhost).
