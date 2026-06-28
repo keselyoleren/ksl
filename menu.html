@@ -27,16 +27,36 @@
           <span class="menu__text">Stop Fokus</span>
           <span class="menu__hint" id="hintStop"></span>
         </li>
+        <!-- Task picker: menu.ts injects one item per open to-do after this
+             label and removes the label when there are none. -->
+        <li class="menu__label" id="taskLabel" hidden>🎯 Fokus ke tugas</li>
         <li data-action="summary">
-          <span class="menu__icon">📊</span>
+          <span class="menu__icon">📋</span>
           <span class="menu__text">Ringkasan hari ini</span>
+          <span class="menu__hint"></span>
+        </li>
+        <li data-action="stats">
+          <span class="menu__icon">📊</span>
+          <span class="menu__text">Statistik</span>
+          <span class="menu__hint"></span>
         </li>
 
         <li class="sep" role="separator"></li>
 
+        <li data-action="pet">
+          <span class="menu__icon">🐾</span>
+          <span class="menu__text">Elus <span class="petname"></span></span>
+          <span class="menu__hint"></span>
+        </li>
+        <li data-action="feed">
+          <span class="menu__icon">🐟</span>
+          <span class="menu__text">Kasih makan <span class="petname"></span></span>
+          <span class="menu__hint"></span>
+        </li>
         <li data-action="chat">
           <span class="menu__icon">💬</span>
           <span class="menu__text">Ngobrol sama <span class="petname"></span></span>
+          <span class="menu__hint"></span>
         </li>
 
         <li class="sep" role="separator"></li>
@@ -44,6 +64,7 @@
         <li data-action="settings">
           <span class="menu__icon">⚙️</span>
           <span class="menu__text">Pengaturan…</span>
+          <span class="menu__hint"></span>
         </li>
 
         <li class="sep" role="separator"></li>

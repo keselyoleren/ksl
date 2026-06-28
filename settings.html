@@ -70,8 +70,22 @@
               <label>Sesi sebelum istirahat panjang
                 <input type="number" id="sessionsBeforeLong" min="1" max="12" step="1" />
               </label>
+              <label>Target sesi harian (0 = mati)
+                <input type="number" id="dailyGoalSessions" min="0" max="20" step="1" />
+              </label>
             </div>
-            <p class="note">Hotkey global: <b>Ctrl/Cmd + Alt + F</b> mulai/jeda · <b>Ctrl/Cmd + Alt + S</b> stop.</p>
+            <label class="prod__toggle">
+              <input type="checkbox" id="afkPause" />
+              <span>Jeda otomatis saat kamu pergi (jaga statistik tetap jujur)</span>
+            </label>
+            <div class="prod__grid">
+              <label>Jeda setelah tidak aktif (menit)
+                <input type="number" id="afkTimeoutMin" min="1" max="60" step="1" />
+              </label>
+            </div>
+            <p class="note">Hotkey global (di mana saja, tekan <b>Ctrl/Cmd + Alt +</b>):
+              <b>F</b> mulai/jeda · <b>S</b> stop · <b>R</b> ringkasan · <b>D</b> statistik ·
+              <b>C</b> ngobrol · <b>G</b> pengaturan · <b>E</b> elus.</p>
           </section>
 
           <section class="prod">
@@ -89,6 +103,53 @@
                 <span>Aturan mata 20-20-20</span>
               </label>
             </div>
+          </section>
+
+          <section class="prod">
+            <h2>🔊 Suara Fokus</h2>
+            <label class="prod__toggle">
+              <input type="checkbox" id="soundEnabled" />
+              <span>Aktifkan suara</span>
+            </label>
+            <div class="prod__grid">
+              <label>Suasana saat fokus
+                <select id="ambientKind">
+                  <option value="none">Tanpa suara</option>
+                  <option value="rain">Hujan</option>
+                  <option value="brown">Brown noise</option>
+                  <option value="tones">Nada tenang</option>
+                </select>
+              </label>
+              <label>Volume
+                <input type="range" id="volume" min="0" max="100" step="1" />
+              </label>
+              <label class="prod__toggle">
+                <input type="checkbox" id="chimesEnabled" />
+                <span>Bunyi transisi (chime)</span>
+              </label>
+            </div>
+            <p class="note">Semua suara dibuat langsung — tanpa file audio. Suasana hanya berbunyi saat sesi fokus.</p>
+          </section>
+
+          <section class="prod">
+            <h2>🌙 Jam Tenang &amp; Fokus</h2>
+            <label class="prod__toggle">
+              <input type="checkbox" id="quietHoursEnabled" />
+              <span>Jam tenang (mode jangan ganggu)</span>
+            </label>
+            <div class="prod__grid">
+              <label>Mulai (jam 0–23)
+                <input type="number" id="quietStartHour" min="0" max="23" step="1" />
+              </label>
+              <label>Selesai (jam 0–23)
+                <input type="number" id="quietEndHour" min="0" max="23" step="1" />
+              </label>
+            </div>
+            <label class="prod__toggle">
+              <input type="checkbox" id="focusMode" />
+              <span>Mode fokus (<span class="petname"></span> diam saat sesi fokus)</span>
+            </label>
+            <p class="note">Saat jam tenang atau mode fokus aktif, obrolan proaktif &amp; notifikasi dimatikan. Balasan chat &amp; elusan tetap jalan.</p>
           </section>
         </div>
 
@@ -188,6 +249,12 @@
               <div class="stat"><span class="stat__num" id="statSessions">0</span><span class="stat__label">Sesi</span></div>
               <div class="stat"><span class="stat__num" id="statStreak">0</span><span class="stat__label">Streak (hari)</span></div>
             </div>
+            <button class="btn btn--ghost" type="button" id="openStats">📈 Lihat statistik lengkap</button>
+          </section>
+
+          <section class="prod">
+            <h2>🏅 Lencana</h2>
+            <div class="badges" id="badges"></div>
           </section>
 
           <section class="prod">

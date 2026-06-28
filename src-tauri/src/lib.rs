@@ -134,6 +134,39 @@ struct ProductivitySettings {
     /// Proactive nudges: suggest focusing on a typing burst, protect a streak.
     #[serde(default = "default_true")]
     smart_suggestions: bool,
+    /// Master switch for synthesized focus audio (ambience + chimes).
+    #[serde(default)]
+    sound_enabled: bool,
+    /// Ambient sound kind played while focusing: "none" | "rain" | "brown" | "tones".
+    #[serde(default = "default_ambient_kind")]
+    ambient_kind: String,
+    /// Audio output volume, 0.0–1.0.
+    #[serde(default = "default_volume")]
+    volume: f32,
+    /// Short transition chimes on focus-start / break-start / session-complete.
+    #[serde(default = "default_true")]
+    chimes_enabled: bool,
+    /// Quiet hours: mute proactive chatter + push notifications in a daily window.
+    #[serde(default)]
+    quiet_hours_enabled: bool,
+    /// Quiet-hours start hour (local 0-23). Wrap-around supported (start > end).
+    #[serde(default = "default_quiet_start")]
+    quiet_start_hour: u32,
+    /// Quiet-hours end hour (local 0-23, exclusive).
+    #[serde(default = "default_quiet_end")]
+    quiet_end_hour: u32,
+    /// Focus mode: while a focus session runs, mute proactive chatter/nudges.
+    #[serde(default)]
+    focus_mode: bool,
+    /// Daily focus-session target (0 = disabled).
+    #[serde(default)]
+    daily_goal_sessions: u32,
+    /// Auto-pause a focus session when the user is away (keeps stats honest).
+    #[serde(default = "default_true")]
+    afk_pause_enabled: bool,
+    /// Minutes of no keyboard/mouse activity before a focus session auto-pauses.
+    #[serde(default = "default_afk_timeout")]
+    afk_timeout_min: u32,
 }
 
 fn default_true() -> bool {
@@ -141,6 +174,21 @@ fn default_true() -> bool {
 }
 fn default_summary_hour() -> u32 {
     18
+}
+fn default_quiet_start() -> u32 {
+    22
+}
+fn default_quiet_end() -> u32 {
+    8
+}
+fn default_afk_timeout() -> u32 {
+    3
+}
+fn default_ambient_kind() -> String {
+    "none".to_string()
+}
+fn default_volume() -> f32 {
+    0.5
 }
 
 impl Default for ProductivitySettings {
@@ -158,6 +206,17 @@ impl Default for ProductivitySettings {
             daily_summary: true,
             summary_hour: 18,
             smart_suggestions: true,
+            sound_enabled: false,
+            ambient_kind: "none".to_string(),
+            volume: 0.5,
+            chimes_enabled: true,
+            quiet_hours_enabled: false,
+            quiet_start_hour: 22,
+            quiet_end_hour: 8,
+            focus_mode: false,
+            daily_goal_sessions: 0,
+            afk_pause_enabled: true,
+            afk_timeout_min: 3,
         }
     }
 }
@@ -179,6 +238,15 @@ struct ProductivityStats {
     /// Lifetime XP; the cat's level is derived from this (gamification).
     #[serde(default)]
     xp: u64,
+    /// To-dos marked done today (per-day counter, rolls over with `day`).
+    #[serde(default)]
+    completed_today: u32,
+    /// Lifetime focus sessions completed (drives achievements).
+    #[serde(default)]
+    sessions_total: u64,
+    /// Lifetime to-dos completed (drives achievements).
+    #[serde(default)]
+    tasks_done_total: u64,
 }
 
 /// A single to-do item the cat "guards".
@@ -187,6 +255,28 @@ struct TodoItem {
     id: String,
     text: String,
     done: bool,
+    /// Focus time accrued against this task while it was the active task.
+    #[serde(default)]
+    focus_seconds: u64,
+    /// Recurrence: "none" | "daily" | "weekly". Recurring items auto-uncheck on rollover.
+    #[serde(default = "default_recurrence")]
+    recurrence: String,
+}
+
+fn default_recurrence() -> String {
+    "none".to_string()
+}
+
+/// One finished day's totals, kept as a rolling history for the dashboard.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct DayStat {
+    date: String,
+    #[serde(default)]
+    focus_seconds: u64,
+    #[serde(default)]
+    sessions: u32,
+    #[serde(default)]
+    completed_todos: u32,
 }
 
 /// What the cat has "learned" about the user (no secrets — safe in
@@ -213,6 +303,12 @@ struct ProductivityState {
     todos: Vec<TodoItem>,
     #[serde(default)]
     profile: ProfileData,
+    /// Rolling per-day history (capped in the frontend) for the dashboard.
+    #[serde(default)]
+    history: Vec<DayStat>,
+    /// Ids of unlocked achievements (once-only gate; see `achievements.ts`).
+    #[serde(default)]
+    achievements: Vec<String>,
 }
 
 fn productivity_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -327,6 +423,9 @@ struct SessionSnapshot {
     /// Focus sessions completed this run — drives the long-break cadence.
     #[serde(default)]
     completed: u32,
+    /// Id of the to-do being focused on this session (`""` = none).
+    #[serde(default)]
+    active_task_id: String,
 }
 
 fn session_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -375,6 +474,28 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
         .title("Pengaturan — Keselyoleren")
         .inner_size(440.0, 600.0)
         .min_inner_size(380.0, 480.0)
+        .resizable(true)
+        .maximizable(true)
+        .center()
+        .focused(true)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Open (or focus, if already open) the standalone statistics dashboard window.
+#[tauri::command]
+fn open_stats(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("stats") {
+        let _ = win.unminimize();
+        win.show().map_err(|e| e.to_string())?;
+        win.set_focus().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(&app, "stats", WebviewUrl::App("stats.html".into()))
+        .title("Statistik — Keselyoleren")
+        .inner_size(560.0, 640.0)
+        .min_inner_size(420.0, 480.0)
         .resizable(true)
         .maximizable(true)
         .center()
@@ -510,6 +631,10 @@ fn open_context_menu(app: AppHandle) -> Result<(), String> {
 
     win.set_position(PhysicalPosition::new(cursor.x, cursor.y))
         .map_err(|e| e.to_string())?;
+    // Re-assert always-on-top each open: on Windows a transparent, never-focused
+    // window can otherwise come up behind the cat and look like "nothing opened".
+    let _ = win.set_always_on_top(true);
+    let _ = win.unminimize();
     win.show().map_err(|e| e.to_string())?;
     win.set_focus().map_err(|e| e.to_string())?;
     Ok(())
@@ -532,7 +657,9 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let focus_i = MenuItem::with_id(app, "tray_focus", "🍅 Mulai / Jeda Fokus", true, None::<&str>)?;
     let stop_i = MenuItem::with_id(app, "tray_stop", "⏹ Stop Fokus", true, None::<&str>)?;
     let summary_i =
-        MenuItem::with_id(app, "tray_summary", "📊 Ringkasan hari ini", true, None::<&str>)?;
+        MenuItem::with_id(app, "tray_summary", "📋 Ringkasan hari ini", true, None::<&str>)?;
+    let stats_i = MenuItem::with_id(app, "tray_stats", "📊 Statistik", true, None::<&str>)?;
+    let feed_i = MenuItem::with_id(app, "tray_feed", "🐟 Kasih makan", true, None::<&str>)?;
     // The pet's name (custom, or the global default) is used in the tray label
     // and tooltip so it's referred to by name everywhere.
     let name = read_pet_config(app)
@@ -553,7 +680,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit_i = MenuItem::with_id(app, "tray_quit", "Keluar", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&focus_i, &stop_i, &summary_i, &chat_i, &sep1, &settings_i, &sep2, &quit_i],
+        &[&focus_i, &stop_i, &summary_i, &stats_i, &feed_i, &chat_i, &sep1, &settings_i, &sep2, &quit_i],
     )?;
 
     let mut builder = TrayIconBuilder::new()
@@ -568,6 +695,12 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "tray_summary" => {
                 let _ = app.emit("menu-action", "summary");
+            }
+            "tray_stats" => {
+                let _ = open_stats(app.clone());
+            }
+            "tray_feed" => {
+                let _ = app.emit("menu-action", "feed");
             }
             "tray_chat" => {
                 let _ = open_chat(app.clone());
@@ -788,6 +921,8 @@ pub fn run() {
             None::<Vec<&str>>,
         ))
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             get_config,
             save_config,
@@ -800,6 +935,7 @@ pub fn run() {
             resize_window,
             set_window_size,
             open_settings,
+            open_stats,
             open_chat,
             open_context_menu,
             open_onboarding,

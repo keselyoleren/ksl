@@ -40,6 +40,8 @@ export interface PomodoroSnapshot {
   paused: boolean;
   pausedRemaining: number;
   completed: number;
+  /** Id of the to-do being focused on (`""` = none). */
+  activeTaskId: string;
 }
 
 let getSettings: () => ProductivitySettings;
@@ -52,6 +54,8 @@ let deadline = 0;
 let pausedRemaining: number | undefined;
 /** Focus sessions completed this run — drives the long-break cadence. */
 let completed = 0;
+/** To-do being focused on this session (carries across focus/break cycles). */
+let activeTaskId: string | undefined;
 
 export function initPomodoro(
   settingsGetter: () => ProductivitySettings,
@@ -80,6 +84,17 @@ export function isPaused(): boolean {
 /** Whether we're in a focus phase right now (used for stats + reminders). */
 export function isFocusing(): boolean {
   return phase === "focus" && !isPaused();
+}
+
+/** Id of the to-do being focused on, or undefined when none is set. */
+export function getActiveTaskId(): string | undefined {
+  return activeTaskId;
+}
+
+/** Set/clear the active task without restarting the session. */
+export function setActiveTask(id: string | undefined): void {
+  activeTaskId = id || undefined;
+  cb?.onPersist?.(serialize());
 }
 
 /** Remaining ms in the current phase (0 when idle). */
@@ -113,6 +128,8 @@ function enter(next: Phase, now = Date.now()): void {
   phase = next;
   pausedRemaining = undefined;
   deadline = next === "idle" ? 0 : now + minutesFor(next) * 60_000;
+  // Returning to idle ends the session, so the active task is cleared too.
+  if (next === "idle") activeTaskId = undefined;
   cb.onPhaseChange(next, prev);
   cb.onPersist?.(serialize());
 }
@@ -125,6 +142,7 @@ export function serialize(): PomodoroSnapshot {
     paused: pausedRemaining !== undefined,
     pausedRemaining: pausedRemaining ?? 0,
     completed,
+    activeTaskId: activeTaskId ?? "",
   };
 }
 
@@ -145,6 +163,7 @@ export function serialize(): PomodoroSnapshot {
 export function restore(snap: PomodoroSnapshot, now = Date.now()): "resumed" | "expired" | "idle" {
   if (!snap || snap.phase === "idle") return "idle";
   completed = snap.completed || 0;
+  activeTaskId = snap.activeTaskId || undefined;
 
   if (snap.paused) {
     phase = snap.phase;
@@ -165,13 +184,15 @@ export function restore(snap: PomodoroSnapshot, now = Date.now()): "resumed" | "
   pausedRemaining = undefined;
   deadline = 0;
   completed = 0;
+  activeTaskId = undefined;
   return "expired";
 }
 
-/** Start a fresh focus session (from idle). */
-export function start(): void {
+/** Start a fresh focus session (from idle), optionally bound to a to-do. */
+export function start(taskId?: string): void {
   if (phase !== "idle") return;
   completed = 0;
+  activeTaskId = taskId || undefined;
   enter("focus");
 }
 

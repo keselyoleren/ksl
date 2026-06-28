@@ -30,6 +30,7 @@ export default defineConfig({
       input: {
         main: "index.html",
         settings: "settings.html",
+        stats: "stats.html",
         menu: "menu.html",
         bubble: "bubble.html",
         chat: "chat.html",

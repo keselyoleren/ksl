@@ -69,6 +69,28 @@ git tag v0.1.0 && git push origin v0.1.0
 You can also trigger it manually (**Actions → Release → Run workflow**) to get
 the bundles as build artifacts without cutting a release.
 
+## Installing on Linux
+
+The `.deb` / `.rpm` / `.AppImage` are built on Ubuntu 22.04, so they need
+**glibc ≥ 2.35 and webkit2gtk-4.1** — they do **not** run on older distros
+(e.g. Ubuntu 20.04, which ships glibc 2.31 and only webkit2gtk-4.0). This is a
+Tauri v2 toolchain constraint, not an app bug.
+
+| Your distro | Use this |
+| ----------- | -------- |
+| Ubuntu 22.04+ / Debian 12+ / recent Fedora | `sudo apt install ./Keselyoleren_*.deb` (use `apt`, not `dpkg -i`, so deps resolve) — or the `.rpm` / `.AppImage` |
+| **Anything older, or "it just won't install"** | **The Flatpak** — it bundles its own runtime (glibc + webkit2gtk), so it runs everywhere |
+
+```bash
+# Flatpak — works on every distro, including Ubuntu 20.04:
+flatpak install --user ./Keselyoleren.flatpak
+flatpak run com.pixelbongo.cat
+```
+
+> The cat reacts to **system-wide** typing only under an **X11** session — Wayland
+> blocks global key monitoring for any app (Flatpak or not). On Wayland the window
+> still works; it just won't animate from typing in other apps.
+
 ## Usage
 
 | Action            | How                                                            |

@@ -1,0 +1,66 @@
+# Flatpak manifest for Keselyoleren (pixel-bongo-cat).
+#
+# WHY THIS EXISTS: the .deb / .rpm / AppImage are built on Ubuntu 22.04, so they
+# require glibc >= 2.35 and the host's libwebkit2gtk-4.1 — they will NOT run on
+# older distros (e.g. Ubuntu 20.04, glibc 2.31). Flatpak ships its own runtime
+# (glibc + webkit2gtk-4.1 inside org.gnome.Platform), so one bundle runs on any
+# distro with Flatpak installed, regardless of the host's libraries.
+#
+# STRATEGY: rather than recompile the Rust app inside flatpak-builder (which runs
+# offline and would need vendored cargo sources), we simply *unpack the already
+# built .deb* into the Flatpak's /app prefix and fix up the desktop file + icon
+# names so Flatpak (which requires them to match the app-id) is happy. The CI
+# release job copies the freshly built .deb next to this manifest as
+# `keselyoleren.deb` before invoking flatpak-builder.
+#
+# Tauri's global keyboard/cursor tracking reads X11 (XQueryKeymap), so the cat
+# only reacts to *system-wide* typing under an X11 session (this is a Wayland
+# security limitation, NOT a packaging one — the AppImage has the same limit on
+# Wayland). Hence both --socket=x11 and --socket=wayland are granted.
+app-id: com.pixelbongo.cat
+runtime: org.gnome.Platform
+runtime-version: "47"
+sdk: org.gnome.Sdk
+command: pixel-bongo-cat
+
+finish-args:
+  - --share=ipc
+  # X11 is required for the global key/cursor tracking that drives the cat;
+  # wayland/fallback-x11 keep the window itself working on Wayland sessions.
+  - --socket=x11
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # /dev/input access, in case device_query falls back to evdev.
+  - --device=input
+  # The cat plays sounds.
+  - --socket=pulseaudio
+  # Opt-in AI assistant: cloud APIs (https) + local Ollama/LM Studio (localhost).
+  - --share=network
+  # Native "drink water"/Pomodoro notifications + the system-tray icon.
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Global shortcuts / autostart go through the desktop portal on Wayland.
+  - --talk-name=org.freedesktop.portal.Desktop
+
+modules:
+  - name: keselyoleren
+    buildsystem: simple
+    build-commands:
+      # Unpack the Debian package: `ar` splits it into control/data tarballs;
+      # the data tarball holds the usr/ tree the .deb would install.
+      - ar x keselyoleren.deb
+      - tar -xf data.tar.*
+      # Merge usr/{bin,share} into the Flatpak prefix (/app).
+      - cp -a usr/. /app/
+      # Flatpak requires the desktop file + icons to be named after the app-id.
+      - mv /app/share/applications/*.desktop /app/share/applications/${FLATPAK_ID}.desktop
+      - sed -i "s/^Icon=.*/Icon=${FLATPAK_ID}/" /app/share/applications/${FLATPAK_ID}.desktop
+      - |
+        for f in /app/share/icons/hicolor/*/apps/*; do
+          [ -e "$f" ] || continue
+          mv "$f" "$(dirname "$f")/${FLATPAK_ID}.${f##*.}"
+        done
+    sources:
+      - type: file
+        path: keselyoleren.deb

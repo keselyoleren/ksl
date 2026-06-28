@@ -16,6 +16,8 @@ import { levelProgress } from "./progress";
 import {
   type ProductivityState,
   type ProductivitySettings,
+  type AmbientKind,
+  type TodoRecurrence,
   defaultState,
   loadProductivity,
   saveProductivity,
@@ -23,6 +25,7 @@ import {
   formatDuration,
 } from "./productivity";
 import { addTodo, toggleTodo, removeTodo } from "./todos";
+import { ACHIEVEMENTS } from "./achievements";
 import { enable as enableAutostart, disable as disableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart";
 import { type AiConfig, DEFAULT_AI, loadAiConfig, saveAiConfig, pingAi } from "./ai";
 import { topHours, hourLabel } from "./profile";
@@ -190,14 +193,33 @@ const numFields: [keyof ProductivitySettings, string][] = [
   ["short_break_min", "shortBreakMin"],
   ["long_break_min", "longBreakMin"],
   ["sessions_before_long", "sessionsBeforeLong"],
+  ["daily_goal_sessions", "dailyGoalSessions"],
+  ["afk_timeout_min", "afkTimeoutMin"],
   ["water_interval_min", "waterIntervalMin"],
   ["summary_hour", "summaryHour"],
+  ["quiet_start_hour", "quietStartHour"],
+  ["quiet_end_hour", "quietEndHour"],
 ];
+/** Numeric settings that are hours-of-day (clamp 0–23). */
+const HOUR_FIELDS = new Set<keyof ProductivitySettings>([
+  "summary_hour",
+  "quiet_start_hour",
+  "quiet_end_hour",
+]);
+/** Numeric settings allowed to be 0 (a feature switch, not a duration). */
+const ZERO_OK_FIELDS = new Set<keyof ProductivitySettings>(["daily_goal_sessions"]);
 const healthToggle = document.getElementById("healthReminders") as HTMLInputElement;
 const eyeToggle = document.getElementById("eye2020") as HTMLInputElement;
 const chatterToggle = document.getElementById("chatter") as HTMLInputElement;
 const summaryToggle = document.getElementById("dailySummary") as HTMLInputElement;
 const suggestToggle = document.getElementById("smartSuggestions") as HTMLInputElement;
+const soundEnabled = document.getElementById("soundEnabled") as HTMLInputElement;
+const ambientKind = document.getElementById("ambientKind") as HTMLSelectElement;
+const volumeInput = document.getElementById("volume") as HTMLInputElement;
+const chimesEnabled = document.getElementById("chimesEnabled") as HTMLInputElement;
+const quietHoursEnabled = document.getElementById("quietHoursEnabled") as HTMLInputElement;
+const focusMode = document.getElementById("focusMode") as HTMLInputElement;
+const afkPause = document.getElementById("afkPause") as HTMLInputElement;
 const todoForm = document.getElementById("todoForm") as HTMLFormElement;
 const todoInput = document.getElementById("todoInput") as HTMLInputElement;
 const todoList = document.getElementById("todoList") as HTMLUListElement;
@@ -448,13 +470,41 @@ function renderTodos(): void {
     cb.checked = item.done;
     cb.addEventListener("change", () => {
       toggleTodo(prod.todos, item.id);
+      // Completing a task feeds the dashboard's per-day count + the lifetime
+      // counter that drives the "task master" badge.
+      if (item.done) {
+        prod.stats.tasks_done_total += 1;
+        if (prod.stats.day === todayStr()) prod.stats.completed_today += 1;
+      }
       renderTodos();
       void persistProd();
     });
 
     const text = document.createElement("span");
     text.className = "todo__text";
-    text.textContent = item.text;
+    // Mark recurring tasks so it's clear they auto-reset.
+    text.textContent = item.recurrence === "none" ? item.text : `🔁 ${item.text}`;
+
+    // Recurrence picker: recurring items auto-uncheck on day/week rollover.
+    const rec = document.createElement("select");
+    rec.className = "todo__recur";
+    rec.setAttribute("aria-label", "Pengulangan tugas");
+    for (const [val, lbl] of [
+      ["none", "Sekali"],
+      ["daily", "Harian"],
+      ["weekly", "Mingguan"],
+    ] as [TodoRecurrence, string][]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = lbl;
+      rec.appendChild(opt);
+    }
+    rec.value = item.recurrence;
+    rec.addEventListener("change", () => {
+      item.recurrence = rec.value as TodoRecurrence;
+      renderTodos();
+      void persistProd(true);
+    });
 
     const del = document.createElement("button");
     del.className = "todo__del";
@@ -467,9 +517,32 @@ function renderTodos(): void {
       void persistProd();
     });
 
-    li.append(cb, text, del);
+    li.append(cb, text, rec, del);
     todoList.appendChild(li);
   }
+}
+
+const badgesEl = document.getElementById("badges") as HTMLDivElement;
+
+/** Paint the achievement grid; locked badges are greyed (read-only display). */
+function renderAchievements(): void {
+  const unlocked = new Set(prod.achievements);
+  badgesEl.replaceChildren(
+    ...ACHIEVEMENTS.map((a) => {
+      const got = unlocked.has(a.id);
+      const cell = document.createElement("div");
+      cell.className = `badge${got ? "" : " is-locked"}`;
+      cell.title = got ? a.desc : `🔒 ${a.desc}`;
+      const icon = document.createElement("span");
+      icon.className = "badge__icon";
+      icon.textContent = got ? a.icon : "🔒";
+      const name = document.createElement("span");
+      name.className = "badge__name";
+      name.textContent = a.name;
+      cell.append(icon, name);
+      return cell;
+    }),
+  );
 }
 
 function renderProd(): void {
@@ -481,8 +554,16 @@ function renderProd(): void {
   chatterToggle.checked = prod.settings.chatter;
   summaryToggle.checked = prod.settings.daily_summary;
   suggestToggle.checked = prod.settings.smart_suggestions;
+  soundEnabled.checked = prod.settings.sound_enabled;
+  ambientKind.value = prod.settings.ambient_kind;
+  volumeInput.value = String(Math.round(prod.settings.volume * 100));
+  chimesEnabled.checked = prod.settings.chimes_enabled;
+  quietHoursEnabled.checked = prod.settings.quiet_hours_enabled;
+  focusMode.checked = prod.settings.focus_mode;
+  afkPause.checked = prod.settings.afk_pause_enabled;
   renderLevel();
   renderStats();
+  renderAchievements();
   renderTodos();
   renderProfile();
 }
@@ -492,13 +573,17 @@ function wireProd(): void {
     const input = document.getElementById(id) as HTMLInputElement;
     input.addEventListener("input", () => {
       const raw = Math.round(Number(input.value) || 0);
-      // Hour-of-day is 0–23; the durations are all at least 1 minute.
-      const n = field === "summary_hour" ? Math.min(23, Math.max(0, raw)) : Math.max(1, raw);
+      // Hours are 0–23; the daily goal may be 0 (off); durations are ≥ 1 min.
+      const n = HOUR_FIELDS.has(field)
+        ? Math.min(23, Math.max(0, raw))
+        : ZERO_OK_FIELDS.has(field)
+          ? Math.max(0, raw)
+          : Math.max(1, raw);
       (prod.settings[field] as number) = n;
       void persistProd();
     });
   }
-  const bindToggle = (el: HTMLInputElement, key: "health_reminders" | "eye_2020_enabled" | "chatter" | "daily_summary" | "smart_suggestions") => {
+  const bindToggle = (el: HTMLInputElement, key: "health_reminders" | "eye_2020_enabled" | "chatter" | "daily_summary" | "smart_suggestions" | "quiet_hours_enabled" | "focus_mode" | "afk_pause_enabled") => {
     el.addEventListener("change", () => {
       prod.settings[key] = el.checked;
       void persistProd(true);
@@ -509,6 +594,26 @@ function wireProd(): void {
   bindToggle(chatterToggle, "chatter");
   bindToggle(summaryToggle, "daily_summary");
   bindToggle(suggestToggle, "smart_suggestions");
+  bindToggle(quietHoursEnabled, "quiet_hours_enabled");
+  bindToggle(focusMode, "focus_mode");
+  bindToggle(afkPause, "afk_pause_enabled");
+  // Sound controls (volume is 0–100 in the UI, 0–1 in state).
+  soundEnabled.addEventListener("change", () => {
+    prod.settings.sound_enabled = soundEnabled.checked;
+    void persistProd(true);
+  });
+  ambientKind.addEventListener("change", () => {
+    prod.settings.ambient_kind = ambientKind.value as AmbientKind;
+    void persistProd(true);
+  });
+  volumeInput.addEventListener("input", () => {
+    prod.settings.volume = Math.min(1, Math.max(0, Number(volumeInput.value) / 100));
+    void persistProd();
+  });
+  chimesEnabled.addEventListener("change", () => {
+    prod.settings.chimes_enabled = chimesEnabled.checked;
+    void persistProd(true);
+  });
   todoForm.addEventListener("submit", (e) => {
     e.preventDefault();
     if (addTodo(prod.todos, todoInput.value)) {
@@ -538,6 +643,10 @@ wireTabs();
 buildPresets();
 wireProd();
 wireAi();
+
+document.getElementById("openStats")!.addEventListener("click", () => {
+  void invoke("open_stats").catch((e) => console.error("open_stats failed", e));
+});
 
 (async () => {
   try {

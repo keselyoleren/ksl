@@ -77,14 +77,51 @@ jobs:
       - name: Build the app
         uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The default GITHUB_TOKEN on this repo is denied release *creation*
+          # ("Resource not accessible by integration") even with contents:write,
+          # so use a PAT secret (Contents: read/write) for tagged releases and
+          # fall back to GITHUB_TOKEN for non-tag dispatch runs (no release).
+          # Add RELEASE_TOKEN under Settings > Secrets and variables > Actions.
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          # Signs the updater artifacts and generates `latest.json`. Add these as
+          # repo secrets (Settings > Secrets > Actions). The private key is the
+          # contents of ~/.tauri/keselyoleren.key; password is empty for this key.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          # Create / update a draft release when triggered by a tag.
+          # Publish (not draft) on a tag so the updater endpoint
+          # releases/latest/download/latest.json resolves — `latest` ignores
+          # drafts/prereleases.
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: "Keselyoleren ${{ github.ref_name }}"
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+      # Wrap the just-built .deb into a Flatpak bundle. Unlike the .deb/AppImage
+      # (Ubuntu 22.04 baseline → glibc 2.35 + host webkit), the Flatpak ships its
+      # own GNOME runtime, so it installs on ANY distro with Flatpak — including
+      # Ubuntu 20.04 and older, which can't run the other Linux artifacts.
+      - name: Build Flatpak bundle
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          # Hand the freshly built .deb to the manifest (it unpacks it into /app).
+          deb=$(ls src-tauri/target/release/bundle/deb/*.deb | head -n1)
+          cp "$deb" flatpak/keselyoleren.deb
+          flatpak-builder --user --install-deps-from=flathub --force-clean \
+            --disable-rofiles-fuse --repo=flatpak-repo flatpak-build \
+            flatpak/com.pixelbongo.cat.yml
+          flatpak build-bundle flatpak-repo Keselyoleren.flatpak com.pixelbongo.cat \
+            --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+
+      - name: Upload Flatpak to release
+        if: matrix.platform == 'ubuntu-22.04' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" Keselyoleren.flatpak --clobber
 
       # On manual runs (no tag) just upload the bundles as artifacts.
       - name: Upload artifacts
@@ -95,4 +132,5 @@ jobs:
           path: |
             src-tauri/target/release/bundle/**/*
             src-tauri/target/*/release/bundle/**/*
+            Keselyoleren.flatpak
           if-no-files-found: ignore

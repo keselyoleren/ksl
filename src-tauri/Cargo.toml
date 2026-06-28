@@ -1,6 +1,6 @@
 [package]
 name = "pixel-bongo-cat"
-version = "0.1.0"
+version = "0.1.2"
 description = "A transparent, always-on-top pixel-art bongo cat that types along with global keyboard input."
 authors = ["keselyoleren"]
 edition = "2021"
@@ -27,6 +27,10 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
 # HTTP client (proxied, no CORS) for the OpenAI-compatible AI chat.
 tauri-plugin-http = "2"
+# Self-update: checks the signed `latest.json` on GitHub Releases, downloads and
+# installs the new bundle; `process` relaunches the app afterwards.
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 # Polling-based global key-state reader. Replaces `rdev`, whose macOS event-tap
 # decodes every keystroke into Unicode via Carbon and segfaults while typing
 # (force-closing the app). `device_query` never decodes key names -> no crash.

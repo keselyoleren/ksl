@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capabilities for the Keselyoleren widget and settings windows.",
-  "windows": ["main", "settings", "menu", "bubble", "chat", "onboarding"],
+  "windows": ["main", "settings", "stats", "menu", "bubble", "chat", "onboarding"],
   "permissions": [
     "core:default",
     "core:window:allow-set-size",
@@ -26,6 +26,8 @@
     "autostart:allow-enable",
     "autostart:allow-disable",
     "autostart:allow-is-enabled",
+    "updater:default",
+    "process:default",
     {
       "identifier": "http:default",
       "allow": [

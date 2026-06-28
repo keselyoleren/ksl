@@ -20,6 +20,8 @@ import {
   stop as pomodoroStop,
   isActive as pomodoroActive,
   isFocusing,
+  getActiveTaskId,
+  setActiveTask,
   restore as pomodoroRestore,
   serialize as pomodoroSerialize,
   getPhase as pomodoroPhase,
@@ -33,34 +35,50 @@ import {
   getState,
   setState,
   addFocusSeconds,
+  addTaskFocusSeconds,
   recordSessionComplete,
   flush,
 } from "./stats";
 import { loadProductivity, todayStr } from "./productivity";
+import { evaluate as evalAchievements, achievementById, type AchieveCtx } from "./achievements";
 import { initSpeech, say } from "./speech";
 import { notify } from "./notify";
 import { initReminders, tickReminders, type ReminderKind } from "./reminders";
+import { isQuietHours, proactiveBlocked } from "./quiet";
+import * as audio from "./audio";
 import * as dialog from "./dialog";
 import { register } from "@tauri-apps/plugin-global-shortcut";
+import { checkForUpdates } from "./updater";
 
-/** Global hotkeys: toggle focus / stop focus from anywhere on the system. */
-const HOTKEY_TOGGLE = "CommandOrControl+Alt+F";
-const HOTKEY_STOP = "CommandOrControl+Alt+S";
+/**
+ * Global hotkeys: one accelerator per action, registered from anywhere on the
+ * system. Each is routed through `handleMenuAction` — the same path the
+ * right-click menu and tray use — so there's a single source of truth. The
+ * single-key letter (the part after `Alt+`) is reused for the menu hint label.
+ */
+const HOTKEYS: { key: string; action: string }[] = [
+  { key: "F", action: "pomodoro-toggle" }, // Mulai / Jeda
+  { key: "S", action: "pomodoro-stop" }, //   Stop
+  { key: "R", action: "summary" }, //         Ringkasan
+  { key: "D", action: "stats" }, //           Statistik (Dashboard)
+  { key: "C", action: "chat" }, //            Ngobrol
+  { key: "G", action: "settings" }, //        Pengaturan
+  { key: "E", action: "pet" }, //             Elus
+  { key: "M", action: "feed" }, //            Kasih makan
+];
 
 async function registerHotkeys(): Promise<void> {
-  try {
-    await register(HOTKEY_TOGGLE, (e) => {
-      if (e.state !== "Pressed") return; // ignore the key-up half
-      if (!pomodoroActive()) pomodoroStart();
-      else pomodoroTogglePause();
-    });
-    await register(HOTKEY_STOP, (e) => {
-      if (e.state !== "Pressed") return;
-      pomodoroStop();
-    });
-  } catch (err) {
-    // A taken combo / missing permission shouldn't break the widget.
-    console.error("global hotkey registration failed", err);
+  for (const { key, action } of HOTKEYS) {
+    try {
+      await register(`CommandOrControl+Alt+${key}`, (e) => {
+        if (e.state !== "Pressed") return; // ignore the key-up half
+        void handleMenuAction(action);
+      });
+    } catch (err) {
+      // A taken combo / missing permission shouldn't break the widget, and one
+      // failed accelerator must not block the rest — hence the per-key try.
+      console.error("global hotkey registration failed", key, err);
+    }
   }
 }
 
@@ -80,6 +98,12 @@ function petName(): string | undefined {
   return config.name?.trim() || undefined;
 }
 
+/** Current sound settings as the audio module's config shape. */
+function soundCfg(): audio.SoundConfig {
+  const s = getState().settings;
+  return { enabled: s.sound_enabled, kind: s.ambient_kind, volume: s.volume, chimes: s.chimes_enabled };
+}
+
 /** Mirrors the Rust `SessionSnapshot` struct (serde => snake_case keys). */
 interface RustSession {
   phase: string;
@@ -87,6 +111,7 @@ interface RustSession {
   paused: boolean;
   paused_remaining_ms: number;
   completed: number;
+  active_task_id: string;
 }
 
 const pet = document.getElementById("pet") as HTMLImageElement;
@@ -95,6 +120,7 @@ const stage = document.getElementById("stage") as HTMLDivElement;
 const cat = document.getElementById("cat") as HTMLDivElement;
 const zzz = document.getElementById("zzz") as HTMLDivElement;
 const sweat = document.getElementById("sweat") as HTMLDivElement;
+const food = document.getElementById("food") as HTMLDivElement;
 const timer = document.getElementById("timer") as HTMLDivElement;
 const timerText = document.getElementById("timerText") as HTMLSpanElement;
 const appWindow = getCurrentWindow();
@@ -224,6 +250,8 @@ let keystrokes: number[] = [];
 let lastActivity = Date.now();
 let tired = false;
 let sleepy = false;
+/** True while a focus session is auto-paused because the user stepped away. */
+let afkPaused = false;
 
 function pruneKeystrokes(now: number): void {
   const cutoff = now - TYPING_WINDOW;
@@ -246,6 +274,14 @@ function registerActivity(): void {
   if (sleepy) {
     sleepy = false;
     applyMoods();
+  }
+  // If we auto-paused the session because the user left, resume now they're back.
+  if (afkPaused) {
+    afkPaused = false;
+    if (pomodoroPhase() === "focus" && pomodoroIsPaused()) {
+      pomodoroTogglePause();
+      say(dialog.afkResume());
+    }
   }
 }
 
@@ -280,6 +316,24 @@ function moodTick(): void {
   if (changed) applyMoods();
 }
 
+/**
+ * Keep focus stats honest: if the user goes idle (no key/mouse) past the
+ * configured threshold during an active focus phase, auto-pause the session so
+ * the away time isn't credited. `registerActivity` auto-resumes on their return.
+ */
+function afkTick(): void {
+  const s = getState().settings;
+  if (!s.afk_pause_enabled || afkPaused) return;
+  // Only a *running* focus phase can go AFK (isFocusing is false once paused).
+  if (!isFocusing()) return;
+  if (Date.now() - lastActivity < s.afk_timeout_min * 60_000) return;
+  pomodoroTogglePause();
+  afkPaused = true;
+  const line = dialog.afkPause();
+  say(line);
+  pushNotify("Sesi dijeda — kamu lagi pergi?", line);
+}
+
 // ------------------------------------------------------------------ //
 // Pomodoro — the productivity heart. The state machine lives in
 // pomodoro.ts; here we just reflect it onto the countdown overlay and feed
@@ -309,6 +363,35 @@ function celebrate(): void {
   happyTimer = window.setTimeout(() => stage.classList.remove("happy"), 1300);
 }
 
+/** React to the user petting the cat: happy hop + purr + a cute line. */
+function petTheCat(): void {
+  celebrate();
+  registerActivity();
+  audio.purr();
+  if (getState().settings.chatter) say(dialog.petReaction());
+}
+
+let foodTimer: number | undefined;
+/**
+ * React to the user feeding the cat: a treat drops in, hearts float up, the
+ * cat does a happy hop + munch sound and says a delighted line. The #food
+ * overlay's CSS animations run for ~1.3s, so we re-arm them by toggling the
+ * `hidden` attribute (with a reflow) in case feed is triggered again quickly.
+ */
+function feedTheCat(): void {
+  // Restart the food animation cleanly even on a rapid second feed.
+  food.hidden = true;
+  void food.offsetWidth; // force reflow so re-adding the element replays the CSS
+  food.hidden = false;
+  if (foodTimer) clearTimeout(foodTimer);
+  foodTimer = window.setTimeout(() => (food.hidden = true), 1400);
+
+  celebrate();
+  registerActivity();
+  audio.nom();
+  if (getState().settings.chatter) say(dialog.feedReaction());
+}
+
 /** Reflect the running streak as a lasting "cheerful" vibe on the cat. */
 function applyPetVibe(): void {
   stage.classList.toggle("cheerful", getState().stats.streak_days >= STREAK_CHEERFUL_MIN);
@@ -331,10 +414,32 @@ function renderTimer(remainingMs: number, phase: Phase, paused: boolean): void {
  * fire a native notification. Kept here (not in pomodoro.ts) so all side
  * effects live with the DOM/IPC.
  */
+/** Whether the cat may speak proactively right now (quiet hours / focus mode). */
+function proactiveOK(): boolean {
+  return !proactiveBlocked(getState().settings, isFocusing());
+}
+
+/** Fire a push notification unless we're in quiet hours (DND). */
+function pushNotify(title: string, body: string): void {
+  if (isQuietHours(getState().settings)) return;
+  void notify(title, body);
+}
+
+/** Text of the to-do currently being focused on, or undefined. */
+function activeTaskText(): string | undefined {
+  const id = getActiveTaskId();
+  if (!id) return undefined;
+  return getState().todos.find((t) => t.id === id)?.text;
+}
+
 function announcePhase(next: Phase, prev: Phase): void {
   // Idle -> focus: a fresh session starts.
   if (prev === "idle" && next === "focus") {
-    say(dialog.focusStart());
+    audio.chimeFocus();
+    const task = activeTaskText();
+    say(task ? dialog.focusStartTask(task) : dialog.focusStart());
+    // Let the user know the cat will hush itself for the duration.
+    if (getState().settings.focus_mode) say(dialog.focusModeOn());
     return;
   }
   // Any -> idle: the user stopped the cycle.
@@ -345,40 +450,101 @@ function announcePhase(next: Phase, prev: Phase): void {
   // Focus -> break: a focus block finished. Bank it, celebrate the streak.
   if (prev === "focus" && isBreak(next)) {
     const result = recordSessionComplete();
+    audio.chimeDone();
     celebrate();
     applyPetVibe();
-    const body = dialog.sessionDone(next === "long_break");
+    const task = activeTaskText();
+    const body = task ? dialog.taskFocusDone(task) : dialog.sessionDone(next === "long_break");
     say(body);
-    void notify("Sesi fokus selesai! 🎉", body);
+    pushNotify("Sesi fokus selesai! 🎉", body);
     // Leveling up trumps a streak shout — and may unlock new skins.
     if (result.leveledUp) {
       const unlocked = stylesUnlockedAt(result.level).map((s) => s.name);
       const msg = dialog.levelUp(result.level, unlocked);
       say(msg);
-      void notify(`Level ${result.level}! ⭐`, msg);
+      pushNotify(`Level ${result.level}! ⭐`, msg);
     } else if (result.streak >= 2 && result.streak % 3 === 0) {
       say(dialog.streakMilestone(result.streak));
     }
+    // Daily session target just met (fires once: exact equality).
+    const goal = getState().settings.daily_goal_sessions;
+    if (goal > 0 && getState().stats.sessions_today === goal) {
+      const gm = dialog.goalReached(goal);
+      say(gm);
+      pushNotify("Target tercapai! 🎯", gm);
+    }
+    // Milestone badges (pass the hour so night-owl / early-bird can unlock).
+    checkAchievements({ hour: new Date().getHours() });
     return;
   }
   // Break -> focus: the cycle auto-continues.
   if (isBreak(prev) && next === "focus") {
+    audio.chimeFocus();
     const body = dialog.breakResume();
     say(body);
-    void notify("Waktunya fokus", body);
+    pushNotify("Waktunya fokus", body);
   }
+}
+
+// ------------------------------------------------------------------ //
+// Achievements — unlock badges as milestones are hit. Definitions +
+// evaluation live in achievements.ts (pure); here we diff against the
+// persisted set and celebrate only the newly-earned ones.
+// ------------------------------------------------------------------ //
+
+/**
+ * Silently bring the persisted achievement set up to date with reality (no
+ * speech/notification). Run once on launch so an upgrading user who already
+ * meets several conditions (e.g. high level) doesn't get a notification storm —
+ * real-time unlocks afterwards are celebrated by `checkAchievements`. Hour-based
+ * badges (night owl / early bird) are excluded here (no `ctx.hour`), so they
+ * can only unlock live at a session that actually happens at that hour.
+ */
+function seedAchievements(): void {
+  const state = getState();
+  const have = new Set(state.achievements);
+  let added = false;
+  for (const id of evalAchievements(state)) {
+    if (!have.has(id)) {
+      state.achievements.push(id);
+      added = true;
+    }
+  }
+  if (added) flush();
+}
+
+/** Diff earned achievements against the saved set; celebrate + persist new ones. */
+function checkAchievements(ctx: AchieveCtx = {}): void {
+  const state = getState();
+  const have = new Set(state.achievements);
+  let added = false;
+  for (const id of evalAchievements(state, ctx)) {
+    if (have.has(id)) continue;
+    state.achievements.push(id);
+    added = true;
+    const a = achievementById(id);
+    if (a) {
+      const msg = dialog.achievementUnlocked(a.name, a.icon);
+      say(msg);
+      pushNotify("Lencana baru! 🏅", msg);
+    }
+  }
+  if (added) flush();
 }
 
 /** Turn a fired health reminder into a speech bubble + notification. */
 function announceReminder(kind: ReminderKind): void {
+  // Quiet hours / focus mode hush the cat; the reminder counter already reset,
+  // so this just drops the message (no pileup when DND lifts).
+  if (!proactiveOK()) return;
   if (kind === "water") {
     const body = dialog.waterReminder();
     say(body);
-    void notify("Pengingat sehat", body);
+    pushNotify("Pengingat sehat", body);
   } else {
     const body = dialog.eyeReminder();
     say(body);
-    void notify("Aturan 20-20-20", body);
+    pushNotify("Aturan 20-20-20", body);
   }
 }
 
@@ -402,6 +568,7 @@ let lateNightWarned = false;
  */
 function maybeSuggestFocus(now: number): void {
   if (!getState().settings.smart_suggestions) return;
+  if (!proactiveOK()) return;
   if (pomodoroActive()) return;
   if (keystrokes.length < SUGGEST_KEYS) return;
   if (now - lastSuggestAt < SUGGEST_COOLDOWN) return;
@@ -416,6 +583,7 @@ function maybeSuggestFocus(now: number): void {
  * the nudge needs none) so the cat speaks at most once each evening.
  */
 function smartTick(): void {
+  if (!proactiveOK()) return;
   const { settings, stats } = getState();
   const today = todayStr();
   const isToday = stats.day === today;
@@ -432,9 +600,9 @@ function smartTick(): void {
   ) {
     stats.last_summary_day = today;
     flush();
-    const body = dialog.dailySummary(stats, petName());
+    const body = dialog.dailySummary(stats, petName(), settings.daily_goal_sessions);
     say(body);
-    void notify("Ringkasan hari ini", body);
+    pushNotify("Ringkasan hari ini", body);
     return;
   }
 
@@ -475,8 +643,15 @@ async function setupPomodoro(): Promise<"resumed" | "expired" | "idle"> {
   initPomodoro(() => getState().settings, {
     onTick(remainingMs, phase, paused) {
       renderTimer(remainingMs, phase, paused);
+      // Ambience follows the focus phase (covers start/break/pause/resume/stop).
+      audio.setFocusActive(phase === "focus" && !paused);
       // Count focus time as it accrues (one tick == one second).
-      if (phase === "focus" && !paused) addFocusSeconds(1);
+      if (phase === "focus" && !paused) {
+        addFocusSeconds(1);
+        // Also bank it against the active task, if one is selected.
+        const tid = getActiveTaskId();
+        if (tid) addTaskFocusSeconds(tid, 1);
+      }
     },
     onPhaseChange(next, prev) {
       renderTimer(0, next, false);
@@ -533,6 +708,7 @@ function toRustSession(s: PomodoroSnapshot): RustSession {
     paused: s.paused,
     paused_remaining_ms: s.pausedRemaining,
     completed: s.completed,
+    active_task_id: s.activeTaskId,
   };
 }
 
@@ -543,6 +719,7 @@ function fromRustSession(s: RustSession): PomodoroSnapshot {
     paused: !!s.paused,
     pausedRemaining: s.paused_remaining_ms || 0,
     completed: s.completed || 0,
+    activeTaskId: s.active_task_id || "",
   };
 }
 
@@ -557,9 +734,33 @@ function persistSession(snapshot: PomodoroSnapshot): void {
 // ------------------------------------------------------------------ //
 
 async function handleMenuAction(action: string): Promise<void> {
+  // Task picker (menu reports the chosen to-do id as a prefixed action).
+  if (action.startsWith("set-active-task:")) {
+    const id = action.slice("set-active-task:".length);
+    if (!pomodoroActive()) {
+      // Start a session bound to the task; announcePhase speaks about it.
+      pomodoroStart(id);
+    } else {
+      setActiveTask(id);
+      const text = getState().todos.find((t) => t.id === id)?.text;
+      if (text) say(`Oke, sekarang fokus ke "${text}" 🎯`);
+    }
+    return;
+  }
+  if (action === "clear-active-task") {
+    setActiveTask(undefined);
+    say("Tugas fokus dilepas 🐾");
+    return;
+  }
   switch (action) {
     case "settings":
       await invoke("open_settings").catch((e) => console.error("open_settings failed", e));
+      break;
+    case "stats":
+      await invoke("open_stats").catch((e) => console.error("open_stats failed", e));
+      break;
+    case "chat":
+      await invoke("open_chat").catch((e) => console.error("open_chat failed", e));
       break;
     case "pomodoro-toggle":
       // No session yet -> start one; otherwise toggle pause/resume.
@@ -569,12 +770,19 @@ async function handleMenuAction(action: string): Promise<void> {
     case "pomodoro-stop":
       pomodoroStop();
       break;
+    case "pet":
+      petTheCat();
+      break;
+    case "feed":
+      feedTheCat();
+      break;
     case "summary": {
       // On-demand recap. If the in-memory day is stale (app left open past
       // midnight with no activity), the figures are last known — show a fresh
       // "no sessions yet" line instead.
-      const { stats } = getState();
-      say(stats.day === todayStr() ? dialog.dailySummary(stats, petName()) : dialog.dailySummary({ ...stats, focus_seconds_today: 0, sessions_today: 0 }, petName()));
+      const { stats, settings } = getState();
+      const goal = settings.daily_goal_sessions;
+      say(stats.day === todayStr() ? dialog.dailySummary(stats, petName(), goal) : dialog.dailySummary({ ...stats, focus_seconds_today: 0, sessions_today: 0 }, petName(), goal));
       break;
     }
     case "reset":
@@ -643,6 +851,10 @@ async function init(): Promise<void> {
   // timer to it. Settings changes are broadcast just like skin changes.
   initSpeech();
   await initStats();
+  // Bring the badge set up to date silently (no storm on upgrade).
+  seedAchievements();
+  // Apply saved sound settings (audio stays silent until a webview gesture).
+  audio.configureSound(soundCfg());
   const resume = await setupPomodoro();
   applyPetVibe();
   void registerHotkeys();
@@ -671,10 +883,19 @@ async function init(): Promise<void> {
   await listen("accessibility-granted", () => {
     if (getState().settings.chatter) say("Yey, sekarang aku bisa lihat ketikanmu! 🐾");
   });
+
+  // Self-update check, a few seconds after launch so it never competes with
+  // first paint / the greeting. No-op in dev and on macOS (see updater.ts).
+  window.setTimeout(() => void checkForUpdates(), 5000);
   await listen("productivity-updated", async () => {
     try {
       setState(await loadProductivity());
       applyPetVibe();
+      // Live-apply any sound setting changes from the Settings window.
+      audio.configureSound(soundCfg());
+      // Catch badges earned via the Settings window (e.g. completing tasks).
+      // No hour context here, so time-of-day badges never mis-fire.
+      checkAchievements();
     } catch (e) {
       console.error("productivity reload failed", e);
     }
@@ -693,6 +914,7 @@ async function init(): Promise<void> {
   // Drive the tired/sleepy moods and the Pomodoro countdown once a second.
   applyMoods();
   window.setInterval(() => {
+    afkTick();
     moodTick();
     pomodoroTick();
     tickReminders(isFocusing());
@@ -724,11 +946,48 @@ async function init(): Promise<void> {
     { passive: false },
   );
 
+  // Pet the cat: a quick left tap (not a drag) triggers a happy reaction. The
+  // whole stage is a drag region, so we distinguish a tap from a drag by time +
+  // travel. The first pointerdown also unlocks the (suspended) AudioContext —
+  // a webview gesture, which a global hotkey is not.
+  let petStart: { t: number; x: number; y: number } | null = null;
+  stage.addEventListener("pointerdown", (e) => {
+    audio.ensureAudioReady();
+    if (e.button !== 0) return; // ignore right/middle clicks
+    petStart = { t: Date.now(), x: e.clientX, y: e.clientY };
+  });
+  stage.addEventListener("pointerup", (e) => {
+    if (!petStart) return;
+    const dt = Date.now() - petStart.t;
+    const dist = Math.hypot(e.clientX - petStart.x, e.clientY - petStart.y);
+    petStart = null;
+    if (dt < 300 && dist < 5) petTheCat();
+  });
+
   // Right-click opens the standalone, fixed-size menu window (menu.html);
   // it reports the chosen item back via the "menu-action" event below.
+  //
+  // Two triggers, debounced together: the standard `contextmenu` event AND a
+  // right-button `pointerup`. On Windows (WebView2) the `contextmenu` event is
+  // frequently swallowed by the OS drag handling over a `data-tauri-drag-region`
+  // element (the whole #stage), so right-click never reached the backend — the
+  // `pointerup` (button 2) path fires reliably there.
+  let lastMenuOpen = 0;
+  const openContextMenu = (): void => {
+    const now = Date.now();
+    if (now - lastMenuOpen < 250) return; // don't double-open from both triggers
+    lastMenuOpen = now;
+    invoke("open_context_menu").catch((err) => console.error("open_context_menu failed", err));
+  };
   window.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    invoke("open_context_menu").catch((err) => console.error("open_context_menu failed", err));
+    openContextMenu();
+  });
+  stage.addEventListener("pointerup", (e) => {
+    if (e.button === 2) {
+      e.preventDefault();
+      openContextMenu();
+    }
   });
   await listen<string>("menu-action", (e) => void handleMenuAction(e.payload));
 
