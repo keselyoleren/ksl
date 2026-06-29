@@ -220,6 +220,7 @@ const chimesEnabled = document.getElementById("chimesEnabled") as HTMLInputEleme
 const quietHoursEnabled = document.getElementById("quietHoursEnabled") as HTMLInputElement;
 const focusMode = document.getElementById("focusMode") as HTMLInputElement;
 const afkPause = document.getElementById("afkPause") as HTMLInputElement;
+const activityTracking = document.getElementById("activityTracking") as HTMLInputElement;
 const todoForm = document.getElementById("todoForm") as HTMLFormElement;
 const todoInput = document.getElementById("todoInput") as HTMLInputElement;
 const todoList = document.getElementById("todoList") as HTMLUListElement;
@@ -561,6 +562,7 @@ function renderProd(): void {
   quietHoursEnabled.checked = prod.settings.quiet_hours_enabled;
   focusMode.checked = prod.settings.focus_mode;
   afkPause.checked = prod.settings.afk_pause_enabled;
+  activityTracking.checked = prod.settings.activity_tracking;
   renderLevel();
   renderStats();
   renderAchievements();
@@ -583,7 +585,7 @@ function wireProd(): void {
       void persistProd();
     });
   }
-  const bindToggle = (el: HTMLInputElement, key: "health_reminders" | "eye_2020_enabled" | "chatter" | "daily_summary" | "smart_suggestions" | "quiet_hours_enabled" | "focus_mode" | "afk_pause_enabled") => {
+  const bindToggle = (el: HTMLInputElement, key: "health_reminders" | "eye_2020_enabled" | "chatter" | "daily_summary" | "smart_suggestions" | "quiet_hours_enabled" | "focus_mode" | "afk_pause_enabled" | "activity_tracking") => {
     el.addEventListener("change", () => {
       prod.settings[key] = el.checked;
       void persistProd(true);
@@ -597,6 +599,7 @@ function wireProd(): void {
   bindToggle(quietHoursEnabled, "quiet_hours_enabled");
   bindToggle(focusMode, "focus_mode");
   bindToggle(afkPause, "afk_pause_enabled");
+  bindToggle(activityTracking, "activity_tracking");
   // Sound controls (volume is 0–100 in the UI, 0–1 in state).
   soundEnabled.addEventListener("change", () => {
     prod.settings.sound_enabled = soundEnabled.checked;

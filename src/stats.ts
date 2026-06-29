@@ -82,11 +82,13 @@ function rollDayIfNeeded(): void {
       focus_seconds: state.stats.focus_seconds_today,
       sessions: state.stats.sessions_today,
       completed_todos: state.stats.completed_today,
+      apps: { ...(state.app_today || {}) },
     });
     state.stats.day = today;
     state.stats.focus_seconds_today = 0;
     state.stats.sessions_today = 0;
     state.stats.completed_today = 0;
+    state.app_today = {};
     // Recurring to-dos start fresh for the new day/week.
     resetRecurring(state.todos);
     // Streak is left intact here; it's reconciled when the next session
@@ -145,6 +147,19 @@ export function recordSessionComplete(): SessionResult {
 
   flush();
   return { streak: state.stats.streak_days, xpGained, level, leveledUp: level > prevLevel };
+}
+
+/**
+ * Accrue one focus second against the current foreground app (called each
+ * focusing tick when activity tracking is on and an app name is known). The
+ * caller gates on the setting; this just buckets the time by app name.
+ */
+export function recordAppSecond(name: string): void {
+  if (!name) return;
+  rollDayIfNeeded();
+  if (!state.app_today) state.app_today = {};
+  state.app_today[name] = (state.app_today[name] || 0) + 1;
+  persist();
 }
 
 /**

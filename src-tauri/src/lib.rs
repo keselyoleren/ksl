@@ -7,8 +7,11 @@
 //!   * Load/save of the user's config (custom skin paths + last size).
 //!   * Settings window + importing user-uploaded images into app data.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder,
-    Window, WindowEvent,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl,
+    WebviewWindowBuilder, Window, WindowEvent,
 };
 use tauri_plugin_autostart::MacosLauncher;
 
@@ -38,6 +41,10 @@ const POLL_INTERVAL: Duration = Duration::from_millis(16);
 
 /// How often we sample the global cursor position for eye-tracking (~30 Hz).
 const EYE_POLL_INTERVAL: Duration = Duration::from_millis(33);
+
+/// How often we sample the foreground app while focus-time tracking is on.
+/// Coarse on purpose: app switches are infrequent and we only need names.
+const ACTIVITY_POLL_INTERVAL: Duration = Duration::from_secs(4);
 
 // ---------------------------------------------------------------------- //
 // Config persistence
@@ -167,6 +174,11 @@ struct ProductivitySettings {
     /// Minutes of no keyboard/mouse activity before a focus session auto-pauses.
     #[serde(default = "default_afk_timeout")]
     afk_timeout_min: u32,
+    /// Opt-in: record which app is foreground *during focus sessions* (name only)
+    /// for the dashboard's per-app breakdown. Off by default — no app inspection
+    /// happens until the user turns this on (privacy-first, like the AI feature).
+    #[serde(default)]
+    activity_tracking: bool,
 }
 
 fn default_true() -> bool {
@@ -217,6 +229,7 @@ impl Default for ProductivitySettings {
             daily_goal_sessions: 0,
             afk_pause_enabled: true,
             afk_timeout_min: 3,
+            activity_tracking: false,
         }
     }
 }
@@ -277,6 +290,10 @@ struct DayStat {
     sessions: u32,
     #[serde(default)]
     completed_todos: u32,
+    /// Focus seconds per foreground app for this day (only when activity
+    /// tracking was on). App name -> seconds. Empty when nothing was recorded.
+    #[serde(default)]
+    apps: HashMap<String, u64>,
 }
 
 /// What the cat has "learned" about the user (no secrets — safe in
@@ -309,6 +326,10 @@ struct ProductivityState {
     /// Ids of unlocked achievements (once-only gate; see `achievements.ts`).
     #[serde(default)]
     achievements: Vec<String>,
+    /// Live "today" focus seconds per foreground app (app name -> seconds).
+    /// Reset on day rollover (archived into the day's `DayStat.apps` first).
+    #[serde(default)]
+    app_today: HashMap<String, u64>,
 }
 
 fn productivity_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -875,6 +896,57 @@ fn spawn_eye_tracker(app: AppHandle) {
 }
 
 // ---------------------------------------------------------------------- //
+// Foreground-app activity tracking (focus-time breakdown, opt-in)
+// ---------------------------------------------------------------------- //
+
+/// Shared on/off switch for the activity tracker, flipped by the frontend via
+/// `set_activity_tracking`. While `false` the worker never touches any native
+/// window API — so no app inspection happens unless the user opted in *and* a
+/// focus session is running. Stored as Tauri managed state.
+struct ActivityFlag(Arc<AtomicBool>);
+
+/// Payload for the `active-app` event (the foreground app's name only).
+#[derive(Clone, Serialize)]
+struct ActiveApp {
+    app: String,
+}
+
+/// Enable/disable foreground-app sampling. The widget calls this on focus
+/// start/stop (gated by the `activity_tracking` setting), so the native read
+/// below only runs during an opted-in focus session.
+#[tauri::command]
+fn set_activity_tracking(flag: State<ActivityFlag>, enabled: bool) {
+    flag.0.store(enabled, Ordering::Relaxed);
+}
+
+/// Poll the foreground app (name only) and emit `active-app` on change.
+///
+/// Gated by the shared `ActivityFlag`: when off, we sleep without calling the
+/// OS at all. We deliberately read only `app_name` (never the window title), so
+/// macOS needs no Screen Recording permission. On Wayland the query errors out
+/// and we simply skip — the feature becomes a silent no-op there.
+fn spawn_activity_tracker(app: AppHandle, flag: Arc<AtomicBool>) {
+    thread::spawn(move || {
+        let mut last_app = String::new();
+        loop {
+            if flag.load(Ordering::Relaxed) {
+                if let Ok(win) = active_win_pos_rs::get_active_window() {
+                    let name = win.app_name;
+                    if !name.is_empty() && name != last_app {
+                        last_app = name.clone();
+                        let _ = app.emit("active-app", ActiveApp { app: name });
+                    }
+                }
+            } else if !last_app.is_empty() {
+                // Forget the last app so re-enabling re-emits the current one.
+                last_app.clear();
+            }
+            thread::sleep(ACTIVITY_POLL_INTERVAL);
+        }
+    });
+}
+
+// ---------------------------------------------------------------------- //
 // Window position restore (DPI/monitor-safe)
 // ---------------------------------------------------------------------- //
 
@@ -941,6 +1013,7 @@ pub fn run() {
             open_onboarding,
             open_accessibility_settings,
             needs_accessibility,
+            set_activity_tracking,
             bubble_ready,
         ])
         .setup(|app| {
@@ -948,6 +1021,11 @@ pub fn run() {
             restore_main_position(app.handle());
             spawn_global_key_hook(app.handle().clone());
             spawn_eye_tracker(app.handle().clone());
+            // Activity tracker starts off; the widget flips it on per focus
+            // session when the user has opted in.
+            let activity_flag = Arc::new(AtomicBool::new(false));
+            app.manage(ActivityFlag(activity_flag.clone()));
+            spawn_activity_tracker(app.handle().clone(), activity_flag);
             setup_tray(app.handle())?;
             Ok(())
         })

@@ -35,6 +35,11 @@ tauri-plugin-process = "2"
 # decodes every keystroke into Unicode via Carbon and segfaults while typing
 # (force-closing the app). `device_query` never decodes key names -> no crash.
 device_query = "4"
+# Reads the *foreground app's name* (only) for the focus-time activity breakdown.
+# We use `app_name`, never the window title, so macOS needs no Screen Recording
+# permission (owner name comes from CGWindowList without a prompt). X11 only on
+# Linux; Wayland returns an error which we treat as a no-op.
+active-win-pos-rs = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

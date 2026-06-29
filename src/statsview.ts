@@ -32,6 +32,8 @@ const rangeSeg = document.getElementById("rangeSeg") as HTMLDivElement;
 const calEl = document.getElementById("cal") as HTMLDivElement;
 const hoursEl = document.getElementById("hours") as HTMLDivElement;
 const hoursTop = document.getElementById("hoursTop") as HTMLParagraphElement;
+const appsEl = document.getElementById("apps") as HTMLDivElement;
+const appsEmpty = document.getElementById("appsEmpty") as HTMLParagraphElement;
 
 let state: ProductivityState | null = null;
 let range = 7;
@@ -59,6 +61,7 @@ function buildDayMap(s: ProductivityState): Map<string, DayStat> {
       focus_seconds: s.stats.focus_seconds_today,
       sessions: s.stats.sessions_today,
       completed_todos: s.stats.completed_today,
+      apps: s.app_today ?? {},
     });
   }
   return map;
@@ -267,6 +270,47 @@ function renderHours(s: ProductivityState): void {
     : "Belum cukup data untuk menentukan jam produktif.";
 }
 
+/** Per-app focus-time breakdown over the active range (top apps, DOM bars). */
+function renderApps(map: Map<string, DayStat>): void {
+  // Sum each app's focus seconds across every day in the selected range.
+  const totals = new Map<string, number>();
+  for (let i = range - 1; i >= 0; i--) {
+    const apps = map.get(dayOffset(i))?.apps;
+    if (!apps) continue;
+    for (const [app, secs] of Object.entries(apps)) {
+      totals.set(app, (totals.get(app) ?? 0) + secs);
+    }
+  }
+  const sorted = [...totals.entries()]
+    .filter(([, secs]) => secs > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8);
+  appsEmpty.hidden = sorted.length > 0;
+
+  const max = Math.max(0, ...sorted.map(([, secs]) => secs));
+  appsEl.replaceChildren(
+    ...sorted.map(([app, secs]) => {
+      const row = document.createElement("div");
+      row.className = "approw";
+      const name = document.createElement("span");
+      name.className = "approw__name";
+      name.textContent = app;
+      name.title = app;
+      const track = document.createElement("div");
+      track.className = "approw__track";
+      const fill = document.createElement("div");
+      fill.className = "approw__fill";
+      fill.style.width = `${max > 0 ? Math.round((secs / max) * 100) : 0}%`;
+      track.appendChild(fill);
+      const val = document.createElement("span");
+      val.className = "approw__val";
+      val.textContent = formatDuration(secs);
+      row.append(name, track, val);
+      return row;
+    }),
+  );
+}
+
 // ------------------------------------------------------------------ //
 // Refresh
 // ------------------------------------------------------------------ //
@@ -276,6 +320,7 @@ async function refresh(): Promise<void> {
   const map = buildDayMap(state);
   renderTotals(state, map);
   renderBars(map);
+  renderApps(map);
   renderCalendar(map);
   renderHours(state);
 }
@@ -287,6 +332,7 @@ rangeSeg.addEventListener("click", (e) => {
   rangeSeg.querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", b === btn));
   const map = state ? buildDayMap(state) : new Map();
   renderBars(map);
+  renderApps(map);
 });
 
 void listen("productivity-updated", () => void refresh());

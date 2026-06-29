@@ -47,6 +47,8 @@ export interface ProductivitySettings {
   afk_pause_enabled: boolean;
   /** Minutes of no keyboard/mouse activity before a focus session auto-pauses. */
   afk_timeout_min: number;
+  /** Opt-in: record the foreground app (name only) during focus sessions. */
+  activity_tracking: boolean;
 }
 
 /** Ambient focus-sound kind (mirrors the Rust `ambient_kind` string). */
@@ -93,6 +95,8 @@ export interface DayStat {
   focus_seconds: number;
   sessions: number;
   completed_todos: number;
+  /** Focus seconds per foreground app that day (app name -> seconds). */
+  apps: Record<string, number>;
 }
 
 /** What the cat has learned about the user. Mirrors Rust `ProfileData`. */
@@ -113,6 +117,8 @@ export interface ProductivityState {
   history: DayStat[];
   /** Ids of unlocked achievements (once-only gate). */
   achievements: string[];
+  /** Live "today" focus seconds per foreground app; reset on day rollover. */
+  app_today: Record<string, number>;
 }
 
 /** How many days of per-day history we keep. */
@@ -142,6 +148,7 @@ export const DEFAULT_SETTINGS: ProductivitySettings = {
   daily_goal_sessions: 0,
   afk_pause_enabled: true,
   afk_timeout_min: 3,
+  activity_tracking: false,
 };
 
 export function defaultState(): ProductivityState {
@@ -163,6 +170,7 @@ export function defaultState(): ProductivityState {
     profile: { hour_focus: new Array(24).fill(0), facts: [] },
     history: [],
     achievements: [],
+    app_today: {},
   };
 }
 
@@ -213,13 +221,27 @@ export async function loadProductivity(): Promise<ProductivityState> {
           }))
         : [],
       profile: normalizeProfile(state.profile),
-      history: Array.isArray(state.history) ? state.history : [],
+      history: Array.isArray(state.history)
+        ? state.history.map((d) => ({ ...d, apps: asAppMap(d.apps) }))
+        : [],
       achievements: Array.isArray(state.achievements) ? state.achievements : [],
+      app_today: asAppMap(state.app_today),
     };
   } catch (e) {
     console.error("loadProductivity failed; using defaults", e);
     return defaultState();
   }
+}
+
+/** Coerce a persisted value into a plain {app: seconds} map (older/missing files). */
+function asAppMap(v: unknown): Record<string, number> {
+  if (!v || typeof v !== "object") return {};
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+    const secs = Number(n);
+    if (k && Number.isFinite(secs) && secs > 0) out[k] = secs;
+  }
+  return out;
 }
 
 /** Ensure the profile has a 24-slot hour histogram + a facts array. */

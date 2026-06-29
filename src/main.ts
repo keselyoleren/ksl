@@ -36,6 +36,7 @@ import {
   setState,
   addFocusSeconds,
   addTaskFocusSeconds,
+  recordAppSecond,
   recordSessionComplete,
   flush,
 } from "./stats";
@@ -332,6 +333,28 @@ function afkTick(): void {
   const line = dialog.afkPause();
   say(line);
   pushNotify("Sesi dijeda — kamu lagi pergi?", line);
+}
+
+// ------------------------------------------------------------------ //
+// Activity tracking — record which app is foreground *during focus* so the
+// dashboard can show a per-app time breakdown. The Rust worker only inspects
+// the foreground app while we tell it to (focus session + opt-in), so the
+// gate below is flipped on each phase change / settings reload.
+// ------------------------------------------------------------------ //
+
+/** Name of the current foreground app (from the backend `active-app` event). */
+let currentApp = "";
+
+/**
+ * Turn the backend's app sampler on only when the user opted in *and* a focus
+ * session is the active phase (it stays on through an AFK pause — still "in" the
+ * session — and off during breaks/idle). No native inspection happens otherwise.
+ */
+function syncActivityTracking(): void {
+  const on = getState().settings.activity_tracking && pomodoroPhase() === "focus";
+  invoke("set_activity_tracking", { enabled: on }).catch((e) =>
+    console.error("set_activity_tracking failed", e),
+  );
 }
 
 // ------------------------------------------------------------------ //
@@ -651,6 +674,8 @@ async function setupPomodoro(): Promise<"resumed" | "expired" | "idle"> {
         // Also bank it against the active task, if one is selected.
         const tid = getActiveTaskId();
         if (tid) addTaskFocusSeconds(tid, 1);
+        // And against the foreground app, if the user opted into tracking.
+        if (getState().settings.activity_tracking && currentApp) recordAppSecond(currentApp);
       }
     },
     onPhaseChange(next, prev) {
@@ -658,6 +683,8 @@ async function setupPomodoro(): Promise<"resumed" | "expired" | "idle"> {
       announcePhase(next, prev);
       // While focusing the cat must not doze off; treat it as activity.
       if (next === "focus") registerActivity();
+      // Start/stop the foreground-app sampler with the focus phase.
+      syncActivityTracking();
       applyMoods();
     },
     onPersist: persistSession,
@@ -857,6 +884,8 @@ async function init(): Promise<void> {
   audio.configureSound(soundCfg());
   const resume = await setupPomodoro();
   applyPetVibe();
+  // If a focus session resumed on launch, start the app sampler to match.
+  syncActivityTracking();
   void registerHotkeys();
   // A one-off contextual hello on launch (not on hot-reload spam: init runs
   // once per app load). Small delay so the bubble window has finished loading
@@ -893,6 +922,9 @@ async function init(): Promise<void> {
       applyPetVibe();
       // Live-apply any sound setting changes from the Settings window.
       audio.configureSound(soundCfg());
+      // Pick up an activity-tracking toggle from the Settings window (turns the
+      // backend sampler off mid-focus if the user just disabled it).
+      syncActivityTracking();
       // Catch badges earned via the Settings window (e.g. completing tasks).
       // No hour context here, so time-of-day badges never mis-fire.
       checkAchievements();
@@ -909,6 +941,11 @@ async function init(): Promise<void> {
     cat.style.setProperty("--lx", String(lx));
     cat.style.setProperty("--ly", String(ly));
     registerActivity();
+  });
+
+  // Foreground app changed (only emitted while the focus-time sampler is on).
+  await listen<{ app: string }>("active-app", (e) => {
+    currentApp = e.payload.app || "";
   });
 
   // Drive the tired/sleepy moods and the Pomodoro countdown once a second.
